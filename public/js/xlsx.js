@@ -1,3 +1,4 @@
+import { tr, getLang } from './i18n.js';
 // كاتب ملفات Excel صغير بلا مكتبات: أوراق من اليمين لليسار، عناوين ملونة، ومجاميع بمعادلات
 const X = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
 const T = new Uint32Array(256).map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n; });
@@ -19,6 +20,7 @@ const col = (i) => String.fromCharCode(65 + i);
 
 // sheets: [{name, title, cols:[{t,w,type:'text|money|date'}], rows:[[...]], totals:[عمود...], plain}]
 export function workbook(sheets) {
+  sheets = sheets.map((s) => ({ ...s, name: tr(s.name).slice(0, 31), title: tr(s.title), cols: s.cols.map((c) => ({ ...c, t: tr(c.t) })), rows: s.rows.map((r) => r.map((v, i) => s.cols[i].type || typeof v !== 'string' ? v : tr(v))) }));
   const cell = (r, c, v, type, head) => {
     const ref = `${col(c)}${r}`;
     if (head != null) return `<c r="${ref}" s="${head}" t="inlineStr"><is><t xml:space="preserve">${X(v)}</t></is></c>`;
@@ -31,9 +33,9 @@ export function workbook(sheets) {
   const sheet = (s) => {
     const row = (r, cells) => `<row r="${r}">${cells.join('')}</row>`, first = 4, last = first + s.rows.length - 1, out = [row(1, [cell(1, 0, s.title, '', 1)]), row(3, s.cols.map((c, i) => cell(3, i, c.t, '', 2)))];
     s.rows.forEach((x, i) => out.push(row(first + i, x.map((v, c) => cell(first + i, c, v, s.cols[c].type)))));
-    if (s.totals && s.rows.length) out.push(row(last + 1, s.cols.map((c, i) => i === 0 ? cell(last + 1, 0, 'المجموع', '', 2)
+    if (s.totals && s.rows.length) out.push(row(last + 1, s.cols.map((c, i) => i === 0 ? cell(last + 1, 0, tr('المجموع'), '', 2)
       : s.totals.includes(i) ? cell(last + 1, i, { f: `SUM(${col(i)}${first}:${col(i)}${last})`, v: s.rows.reduce((a, x) => a + (+x[i] || 0), 0) }) : '')));
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.w || 14}" customWidth="1"/>`).join('')}</cols><sheetData>${out.join('')}</sheetData>${s.rows.length && !s.plain ? `<autoFilter ref="A3:${col(s.cols.length - 1)}${last}"/>` : ''}</worksheet>`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="${getLang() === 'en' ? 0 : 1}" workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.w || 14}" customWidth="1"/>`).join('')}</cols><sheetData>${out.join('')}</sheetData>${s.rows.length && !s.plain ? `<autoFilter ref="A3:${col(s.cols.length - 1)}${last}"/>` : ''}</worksheet>`;
   };
   const ns = 'http://schemas.openxmlformats.org', H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   return zip([
