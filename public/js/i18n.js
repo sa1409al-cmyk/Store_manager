@@ -591,6 +591,6 @@ export const isDark = () => theme === 'dark' || (theme === 'auto' && matchMedia(
 export function applyTheme() {
   const d = document.documentElement;
   if (theme === 'auto') d.removeAttribute('data-theme'); else d.setAttribute('data-theme', theme);
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', isDark() ? '#0F1A0D' : '#FFFEF7');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', isDark() ? '#000000' : '#FFFEF7');
 }
 export function setTheme(t) { theme = t; try { localStorage.setItem('theme', t); } catch { /* غير متاح */ } applyTheme(); }
