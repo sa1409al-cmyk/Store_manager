@@ -1,5 +1,6 @@
 // تشغيل الموقع: الدخول، طلب مشروع، القائمة، والتنقل
 import { $, $$, h, raw, icon, shape, modal, toast, errText, field, setCurrency, CUR, numeric } from './ui.js';
+import { applyLang, setLang, getLang, applyTheme, setTheme, isDark, tr } from './i18n.js';
 import { demoStore } from './store-demo.js';
 import { supabaseStore } from './store-supabase.js';
 import { home, reports, settings, admin } from './views-main.js';
@@ -8,9 +9,19 @@ import { goods, leaveGoods } from './views-goods.js';
 import { orders } from './views-orders.js';
 
 const V = { home: ['الرئيسية', home], income: ['الدخل', income], expenses: ['الصرف', expenses], goods: ['البضاعة', goods], orders: ['الطلبات', orders], reports: ['التقارير', reports], team: ['الموظفون', settings, 'settings'], approvals: ['اعتماد المشاريع', admin, 'admin'] };
-const app = $('#app'); let store, me, project, user, limit = 60, seq = 0, acts = {};
+const app = $('#app');
+applyTheme(); applyLang();
+const prefs = () => h`<div class="prefs"><button type="button" data-pref="lang" translate="no" aria-label="${getLang() === 'en' ? 'تغيير اللغة إلى العربية' : 'Switch to English'}">${icon('globe')}<span>${getLang() === 'en' ? 'العربية' : 'English'}</span></button><button type="button" data-pref="theme" aria-label="${isDark() ? 'الوضع النهاري' : 'الوضع الليلي'}">${icon(isDark() ? 'sun' : 'moon')}<span>${isDark() ? 'نهاري' : 'ليلي'}</span></button></div>`;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pref]'); if (!b) return;
+  if (b.dataset.pref === 'lang') setLang(getLang() === 'en' ? 'ar' : 'en'); else setTheme(isDark() ? 'light' : 'dark');
+  rerender();
+});
+let rerender = () => {};
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => rerender()); let store, me, project, user, limit = 60, seq = 0, acts = {};
 const mem = { get: () => { try { return localStorage.getItem('project'); } catch { return null; } }, set: (v) => { try { localStorage.setItem('project', v); } catch { /* غير متاح */ } } };
-const allowed = () => project?.role === 'manager' ? ['home', 'income', 'expenses', 'goods', 'orders', 'reports', 'team'] : project ? ['income', 'goods'] : [];
+const can = (p) => project?.role === 'manager' || !!project?.perms?.includes(p);
+const allowed = () => project ? [can('reports') && 'home', 'income', (can('expenses_view') || can('expenses_edit')) && 'expenses', 'goods', can('orders') && 'orders', can('reports') && 'reports', project.role === 'manager' && 'team'].filter(Boolean) : [];
 
 async function boot() {
   app.innerHTML = '<p class="wait" role="status">جارٍ التحميل…</p>';
@@ -26,6 +37,7 @@ async function boot() {
   await enter();
 }
 async function enter() {
+  rerender = () => { if ($('#view')) shell(); else enter(); };
   try {
     user = await store.session(); if (!user) { login('in'); return; }
     me = await store.me(user); const ok = me.projects.filter((p) => p.status === 'approved');
@@ -36,7 +48,7 @@ async function enter() {
 }
 
 // ---------- الدخول والتسجيل (بلا اسم للموقع: كل مشروع يحمل اسمه بعد الدخول) ----------
-function gate(body) { document.title = 'إدارة المتجر'; app.innerHTML = h`<main class="gate"><div class="garden">${shape('flower')}${shape('sprig')}${shape('tulip')}${shape('leaf')}</div><section>${body}</section></main>`.s; }
+function gate(body) { document.title = tr('إدارة المتجر'); app.innerHTML = h`${prefs()}<main class="gate"><div class="garden">${shape('flower')}${shape('sprig')}${shape('tulip')}${shape('leaf')}</div><section>${body}</section></main>`.s; }
 function login(mode) {
   const up = mode === 'up', pw = field('كلمة المرور', 'password', { type: 'password', req: 1, attr: `minlength="${up ? 8 : 1}" dir="ltr" autocomplete="${up ? 'new' : 'current'}-password"`, ph: up ? '8 أحرف على الأقل' : '' });
   gate(h`<h1>${up ? 'أنشئ حسابك' : 'أهلاً بك في متجرك'}</h1><p>${up ? 'بعدها تسمّي مشروعك وترسله للاعتماد.' : 'سجّل الدخول لمتابعة الدخل والبضاعة والطلبات.'}</p><form id="f">${field('البريد الإلكتروني', 'email', { type: 'email', req: 1, attr: 'dir="ltr" autocomplete="email"' })}${pw}<p class="err" role="alert" hidden></p><button class="btn beige wide" type="submit">${up ? 'إنشاء الحساب' : 'دخول'}</button></form><div class="row"><button class="lk" id="sw">${up ? 'لدي حساب، تسجيل الدخول' : 'مشروع جديد؟ أنشئ حساباً'}</button>${!up && h`<button class="lk" id="fg">نسيت كلمة المرور</button>`}</div>`);
@@ -63,7 +75,7 @@ function shell() {
   app.innerHTML = h`${store.mode === 'demo' && h`<div class="demo"><span>نسخة تجريبية ببيانات مولّدة، لا يُحفظ فيها شيء. شاهدها بحساب:</span><div class="seg">${Object.entries({ manager: 'المدير', staff: 'الموظف', owner: 'مالك المنصة' }).map(([k, t]) => h`<button data-role="${k}" aria-pressed="${store.role() === k ? 'true' : 'false'}">${t}</button>`)}</div></div>`}
     <div class="frame"><nav class="side" aria-label="القائمة"><div class="brand">${shape('flower')}${ok.length > 1 ? h`<select id="psel" aria-label="المشروع">${ok.map((p) => h`<option value="${p.id}" ${raw(p.id === project.id ? 'selected' : '')}>${p.name}</option>`)}</select>` : h`<b>${name}</b>`}</div>
       <div class="links">${nav.map((k) => h`<a href="#${k}" data-k="${k}">${icon(V[k][2] || k)}<span>${V[k][0]}</span></a>`)}</div>
-      <div class="foot"><p class="who"><b>${project?.person || user?.email || ''}</b><small>${[project && (project.role === 'manager' ? 'المدير' : 'موظف'), me.isAdmin && 'مالك المنصة'].filter(Boolean).join('، ')}</small></p>${me.isAdmin && store.mode !== 'demo' && h`<button id="np">${icon('plus')}<span>مشروع جديد</span></button>`}${store.mode !== 'demo' && h`<button id="lo">${icon('out')}<span>خروج</span></button>`}</div></nav>
+      <div class="foot">${prefs()}<p class="who"><b>${project?.person || user?.email || ''}</b><small>${[project && (project.role === 'manager' ? 'المدير' : 'موظف'), me.isAdmin && 'مالك المنصة'].filter(Boolean).join('، ')}</small></p>${me.isAdmin && store.mode !== 'demo' && h`<button id="np">${icon('plus')}<span>مشروع جديد</span></button>`}${store.mode !== 'demo' && h`<button id="lo">${icon('out')}<span>خروج</span></button>`}</div></nav>
     <main id="view" tabindex="-1"></main></div>`.s;
   $$('[data-role]').forEach((b) => { b.onclick = () => { store.setRole(b.dataset.role); enter(); }; });
   $('#psel') && ($('#psel').onchange = (e) => { mem.set(e.target.value); enter(); }); $('#np') && ($('#np').onclick = async () => { if (await projectForm()) enter(); });
@@ -77,9 +89,9 @@ async function go(same) {
   const nav = $$('.side [data-k]'), k = nav.some((a) => a.dataset.k === location.hash.slice(1)) ? location.hash.slice(1) : nav[0]?.dataset.k, my = ++seq; if (!k) return;
   if (!same) { limit = 60; leaveGoods(); }
   nav.forEach((a) => { if (a.dataset.k === k) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); nav.find((a) => a.dataset.k === k).scrollIntoView({ block: 'nearest', inline: 'center' });
-  document.title = `${V[k][0]} | ${project?.name || 'إدارة المشاريع'}`; view.classList.add('loading');
+  document.title = `${tr(V[k][0])} | ${project?.name || tr('إدارة المشاريع')}`; view.classList.add('loading');
   const el = document.createElement('div'); el.className = `v v-${k}`;
-  const ctx = { store, project, pid: project?.id, manager: project?.role === 'manager', limit, redraw: () => go(true), reload: enter, more: (a) => a.length > limit && h`<button class="btn line sm" data-do="more">عرض المزيد (${a.length - limit})</button>` };
+  const ctx = { store, project, pid: project?.id, manager: project?.role === 'manager', can, limit, redraw: () => go(true), reload: enter, more: (a) => a.length > limit && h`<button class="btn line sm" data-do="more">عرض المزيد (${a.length - limit})</button>` };
   let a = {}; try { a = await V[k][1](ctx, el); } catch (e) { console.error(e); el.innerHTML = h`<section class="card leaf"><h2>تعذر تحميل الصفحة</h2><p>${errText(e)}</p><button class="btn beige" data-do="retry">إعادة المحاولة</button></section>`.s; a = { retry: () => go() }; }
   if (my !== seq) return; acts = a; const y = scrollY; view.replaceChildren(el); view.classList.remove('loading'); scrollTo(0, same ? y : 0);
   if (k === 'goods' && matchMedia('(pointer:fine)').matches) $('#code', el)?.focus({ preventScroll: true });
