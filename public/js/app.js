@@ -20,8 +20,8 @@ document.addEventListener('click', (e) => {
 let rerender = () => {};
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => rerender()); let store, me, project, user, limit = 60, seq = 0, acts = {};
 const mem = { get: () => { try { return localStorage.getItem('project'); } catch { return null; } }, set: (v) => { try { localStorage.setItem('project', v); } catch { /* غير متاح */ } } };
-const can = (p) => project?.role === 'manager' || !!project?.perms?.includes(p);
-const allowed = () => project ? [can('reports') && 'home', 'income', (can('expenses_view') || can('expenses_edit')) && 'expenses', 'goods', can('orders') && 'orders', can('reports') && 'reports', project.role === 'manager' && 'team'].filter(Boolean) : [];
+const can = (p) => project?.role === 'manager' || (project?.role === 'viewer' ? p === 'reports' : !!project?.perms?.includes(p));
+const allowed = () => project?.role === 'viewer' ? ['home', 'reports'] : project ? [can('reports') && 'home', 'income', (can('expenses_view') || can('expenses_edit')) && 'expenses', 'goods', can('orders') && 'orders', can('reports') && 'reports', project.role === 'manager' && 'team'].filter(Boolean) : [];
 
 async function boot() {
   app.innerHTML = '<p class="wait" role="status">جارٍ التحميل…</p>';
@@ -72,10 +72,10 @@ function pending() {
 // ---------- الهيكل ----------
 function shell() {
   const nav = [...allowed(), ...(me.isAdmin ? ['approvals'] : [])], ok = me.projects.filter((p) => p.status === 'approved'), name = project?.name || 'إدارة المشاريع';
-  app.innerHTML = h`${store.mode === 'demo' && h`<div class="demo"><span>نسخة تجريبية ببيانات مولّدة، لا يُحفظ فيها شيء. شاهدها بحساب:</span><div class="seg">${Object.entries({ manager: 'المدير', staff: 'الموظف', owner: 'مالك المنصة' }).map(([k, t]) => h`<button data-role="${k}" aria-pressed="${store.role() === k ? 'true' : 'false'}">${t}</button>`)}</div></div>`}
+  app.innerHTML = h`${store.mode === 'demo' && h`<div class="demo"><span>نسخة تجريبية ببيانات مولّدة، لا يُحفظ فيها شيء. شاهدها بحساب:</span><div class="seg">${Object.entries({ manager: 'المدير', staff: 'الموظف', viewer: 'المشاهد', owner: 'مالك المنصة' }).map(([k, t]) => h`<button data-role="${k}" aria-pressed="${store.role() === k ? 'true' : 'false'}">${t}</button>`)}</div></div>`}
     <div class="frame"><nav class="side" aria-label="القائمة"><div class="brand">${shape('flower')}${ok.length > 1 ? h`<select id="psel" aria-label="المشروع">${ok.map((p) => h`<option value="${p.id}" ${raw(p.id === project.id ? 'selected' : '')}>${p.name}</option>`)}</select>` : h`<b>${name}</b>`}</div>
       <div class="links">${nav.map((k) => h`<a href="#${k}" data-k="${k}">${icon(V[k][2] || k)}<span>${V[k][0]}</span></a>`)}</div>
-      <div class="foot">${prefs()}<p class="who"><b>${project?.person || user?.email || ''}</b><small>${[project && (project.role === 'manager' ? 'المدير' : 'موظف'), me.isAdmin && 'مالك المنصة'].filter(Boolean).join('، ')}</small></p>${me.isAdmin && store.mode !== 'demo' && h`<button id="np">${icon('plus')}<span>مشروع جديد</span></button>`}${store.mode !== 'demo' && h`<button id="lo">${icon('out')}<span>خروج</span></button>`}</div></nav>
+      <div class="foot">${prefs()}<p class="who"><b>${project?.person || user?.email || ''}</b><small>${[project && ({ manager: 'المدير', viewer: 'مشاهد' }[project.role] || 'موظف'), me.isAdmin && 'مالك المنصة'].filter(Boolean).join('، ')}</small></p>${me.isAdmin && store.mode !== 'demo' && h`<button id="np">${icon('plus')}<span>مشروع جديد</span></button>`}${store.mode !== 'demo' && h`<button id="lo">${icon('out')}<span>خروج</span></button>`}</div></nav>
     <main id="view" tabindex="-1"></main></div>`.s;
   $$('[data-role]').forEach((b) => { b.onclick = () => { store.setRole(b.dataset.role); enter(); }; });
   $('#psel') && ($('#psel').onchange = (e) => { mem.set(e.target.value); enter(); }); $('#np') && ($('#np').onclick = async () => { if (await projectForm()) enter(); });
