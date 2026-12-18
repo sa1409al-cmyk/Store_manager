@@ -4,6 +4,15 @@ import { KINDS, rangeBar, rangeActs } from './views-money.js';
 import { STATUS } from './views-orders.js';
 import { workbook } from './xlsx.js';
 
+export const PERMS = {
+  income_all: ['يرى كل الدخل', 'لا ما سجّله هو فقط'],
+  income_edit: ['يعدّل ويحذف الدخل', 'ويسجّل بتاريخ قديم'],
+  expenses_view: ['يرى الصرف', 'العمليات وصور الفواتير، بلا تعديل'],
+  expenses_edit: ['يدير الصرف', 'يضيف ويصوّر الفواتير ويعتمد ويعدّل ويحذف'],
+  goods_manage: ['يدير البضاعة', 'يعدّل المنتجات والأسعار ويجرد ويرى سعر التكلفة'],
+  orders: ['يدير الطلبات', 'طلبات المواسم والدفعات والتسليم'],
+  reports: ['يرى الرئيسية والتقارير', 'ومعها كل الدخل والصرف للقراءة، وتنزيل ملفات Excel'],
+};
 const st = { kind: 'month', off: 0, cal: 0, day: null }, rp = { kind: 'month', off: 0 };
 const SERIES = (i, e) => [{ name: 'الدخل', cls: 's1', data: i }, { name: 'الصرف', cls: 's2', data: e }];
 const legend = h`<p class="lg"><span><i class="s1"></i>الدخل</span><span><i class="s2"></i>الصرف</span></p>`;
@@ -68,14 +77,20 @@ export async function settings(ctx, el) {
   const { store, pid, project } = ctx, mem = await store.list('members', { project: pid, dateCol: 'created_at', asc: true }), staff = mem.filter((m) => m.role === 'staff');
   el.innerHTML = h`<header class="ph"><h1>الموظفون والإعدادات</h1></header><div class="g2">
     <section class="card lilac">${shape('flower')}<h2>المشروع</h2><form id="pf">${field('اسمك كما يظهر في الموقع', 'person', { req: 1, value: project.person, attr: 'maxlength="60"' })}${field('اسم المشروع', 'name', { req: 1, value: project.name, attr: 'minlength="2" maxlength="60"' })}${field('العملة', 'currency', { options: Object.fromEntries(Object.entries(CUR).map(([k, v]) => [k, `${k}  ${v}`])), value: project.currency })}<button class="btn ink" type="submit">حفظ</button></form></section>
-    <section class="card leaf"><h2>ماذا يرى الموظف؟</h2><ul class="plain"><li>${icon('check')} يسجّل الدخل، ويرى ما سجّله هو فقط</li><li>${icon('check')} يبيع بالمسح، ويستلم البضاعة، ويضيف منتجات</li><li>${icon('x')} لا يرى الصرف ولا التقارير ولا الطلبات ولا سعر التكلفة</li><li>${icon('x')} لا يعدّل ولا يحذف ما تم حفظه</li></ul></section></div>
-    <section class="card deep"><div class="hd"><h2>الموظفون</h2><button class="btn beige sm" data-do="add">${icon('plus')} إضافة موظف</button></div>${table([{ t: 'الاسم', cls: 'grow', f: (m) => h`<b>${m.display_name}</b>` }, { t: 'البريد', f: (m) => h`<bdi dir="ltr">${m.email}</bdi>` }, { t: 'الحالة', f: (m) => h`<span class="tag ${m.active ? 'on' : ''}">${m.active ? 'فعّال' : 'موقوف'}</span>` }, { t: '', cls: 'acts', f: (m) => h`<button class="btn line sm" data-do="tog" data-id="${m.id}">${m.active ? 'إيقاف' : 'تفعيل'}</button><button class="ib" data-do="pw" data-id="${m.id}" aria-label="تغيير كلمة المرور">${icon('key')}</button>` }], staff, 'لا يوجد موظفون بعد. أضف أول موظف ببريده وكلمة مرور.')}</section>`.s;
+    <section class="card leaf"><h2>صلاحيات الموظفين</h2><p>كل موظف يسجّل الدخل ويرى ما سجّله، ويبيع ويستلم البضاعة ويضيف منتجات. اضغط «الصلاحيات» بجانب أي موظف لتعطيه أكثر من ذلك.</p><ul class="plain">${Object.values(PERMS).slice(0, 4).map(([t]) => h`<li>${icon('key')} ${t}</li>`)}<li>${icon('plus')} وغيرها</li></ul></section></div>
+    <section class="card deep"><div class="hd"><h2>الموظفون</h2><button class="btn beige sm" data-do="add">${icon('plus')} إضافة موظف</button></div>${table([{ t: 'الاسم', cls: 'grow', f: (m) => h`<b>${m.display_name}</b>` }, { t: 'البريد', f: (m) => h`<bdi dir="ltr">${m.email}</bdi>` }, { t: 'الحالة', f: (m) => h`<span class="tag ${m.active ? 'on' : ''}">${m.active ? 'فعّال' : 'موقوف'}</span>` }, { t: 'الصلاحيات', f: (m) => m.perms?.length ? h`<span class="perms">${m.perms.map((p) => h`<span class="tag">${PERMS[p]?.[0] || p}</span>`)}</span>` : h`<small>الأساسية فقط</small>` }, { t: '', cls: 'acts', f: (m) => h`<button class="btn ink sm" data-do="perm" data-id="${m.id}">${icon('key')} الصلاحيات</button><button class="btn line sm" data-do="tog" data-id="${m.id}">${m.active ? 'إيقاف' : 'تفعيل'}</button><button class="ib" data-do="pw" data-id="${m.id}" aria-label="تغيير كلمة المرور">${icon('key')}</button>` }], staff, 'لا يوجد موظفون بعد. أضف أول موظف ببريده وكلمة مرور.')}</section>`.s;
   $('#pf', el).onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); if (v.name.trim().length < 2) { toast('اسم المشروع حرفان على الأقل', 1); return; } if (!v.person.trim()) { toast('اكتب اسمك', 1); return; } try { if (v.person.trim() !== project.person) await store.rpc('set_my_name', { p_project: pid, p_name: v.person.trim() }); await store.update('projects', pid, { name: v.name.trim(), currency: v.currency }); toast('تم الحفظ'); await ctx.reload(); } catch (x) { toast(errText(x), 1); } };
   const pw = field('كلمة المرور', 'password', { req: 1, attr: 'minlength="8" dir="ltr" autocomplete="new-password"', ph: '8 أحرف على الأقل' }), f = (id) => mem.find((m) => m.id === id);
   return {
     add: async () => { if (await modal({ title: 'إضافة موظف', ok: 'إنشاء الحساب', body: h`<div class="fg">${field('الاسم', 'name', { req: 1 })}${field('البريد', 'email', { req: 1, type: 'email', attr: 'dir="ltr" autocomplete="off"' })}</div>${pw}<p class="hint">أعطِ الموظف البريد وكلمة المرور ليدخل بهما مباشرة.</p>`, submit: (v) => store.staff({ project: pid, action: 'create', ...v }) })) { toast('أضيف الموظف'); ctx.redraw(); } },
+    perm: async (d) => {
+      const m = f(d.id), has = new Set(m.perms || []);
+      if (await modal({ title: `الصلاحيات: ${m.display_name}`, ok: 'حفظ الصلاحيات',
+        body: h`<p class="hint">الأساسي دائماً: تسجيل الدخل ورؤية ما سجّله، والبيع والاستلام بالمسح، وإضافة منتجات.</p><div class="perm-list">${Object.entries(PERMS).map(([k, [t, s]]) => h`<label class="perm"><input type="checkbox" name="p" value="${k}" ${raw(has.has(k) ? 'checked' : '')}><span><b>${t}</b><small>${s}</small></span></label>`)}</div>`,
+        submit: async (_, dlg) => { await store.update('members', m.id, { perms: [...dlg.querySelectorAll('[name=p]:checked')].map((x) => x.value) }); } })) { toast('حُفظت الصلاحيات. تُطبَّق عند تحديث الموظف للصفحة'); ctx.redraw(); }
+    },
     tog: async (d) => { const m = f(d.id); try { await store.update('members', m.id, { active: !m.active }); toast(m.active ? 'أُوقف الحساب' : 'فُعّل الحساب'); ctx.redraw(); } catch (e) { toast(errText(e), 1); } },
-    pw: async (d) => { const m = f(d.id); if (await modal({ title: `كلمة مرور جديدة لـ ${m.display_name}`, body: pw, submit: (v) => store.staff({ project: pid, action: 'password', user_id: m.user_id, ...v }) })) toast('تغيّرت كلمة المرور'); },
+    pw: async (d) => { const m = f(d.id); if (await modal({ title: `كلمة مرور جديدة: ${m.display_name}`, body: pw, submit: (v) => store.staff({ project: pid, action: 'password', user_id: m.user_id, ...v }) })) toast('تغيّرت كلمة المرور'); },
   };
 }
 
