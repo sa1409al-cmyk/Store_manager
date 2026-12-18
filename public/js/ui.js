@@ -2,6 +2,8 @@
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
+import { locale, getLang } from './i18n.js';
+
 // ---- قوالب HTML تهرّب كل قيمة تلقائياً ----
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 export const raw = (s) => new Raw(s);
@@ -22,7 +24,7 @@ const I = {
   spark: 'M12 3c.8 5 3 7.200 8 8-5 .8-7.200 3-8 8-.8-5-3-7.200-8-8 5-.8 7.200-3 8-8z', scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M11 8v8M13.500 8v8M16 8v8',
   next: 'M9 5l7 7-7 7', prev: 'M15 5l-7 7 7 7', down: 'M12 4v11m0 0l-4-4m4 4l4-4M5 20h14', print: 'M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z',
   tag: 'M4 4h8l8 8-8 8-8-8zM8.500 8.500h.01', menu: 'M4 7h16M4 12h16M4 17h16', eye: 'M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-  count: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', key: 'M8 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h9M18 12v3M15 12v2', box: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
+  count: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400', moon: 'M20 14.500A8 8 0 0 1 9.500 4 8 8 0 1 0 20 14.500z', globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.500 2.500 3.500 5.500 3.500 9s-1 6.500-3.500 9c-2.500-2.500-3.500-5.500-3.500-9S9.500 5.500 12 3z', key: 'M8 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h9M18 12v3M15 12v2', box: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
 };
 export const icon = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n]}"/></svg>`);
 
@@ -54,10 +56,11 @@ export const METHODS = { cash: 'كاش', card: 'شبكة', transfer: 'تحويل
 export const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
-const df = (o, l = 'ar-u-ca-gregory-nu-latn') => { const f = new Intl.DateTimeFormat(l, o); return (s) => f.format(typeof s === 'string' ? parse(s) : s); };
+// المنسّق يُبنى حسب اللغة الحالية، ويُعاد بناؤه عند تغييرها
+const df = (o, hijri) => { let f, l; return (s) => { const want = hijri ? (getLang() === 'en' ? 'en-u-ca-islamic-umalqura-nu-latn' : 'ar-SA-u-ca-islamic-umalqura-nu-latn') : (getLang() === 'en' ? 'en-GB' : 'ar-u-ca-gregory-nu-latn'); if (l !== want) { l = want; f = new Intl.DateTimeFormat(l, o); } return f.format(typeof s === 'string' ? parse(s) : s); }; };
 export const dShort = df({ day: 'numeric', month: 'short' }), dLong = df({ weekday: 'long', day: 'numeric', month: 'long' }),
   dMonth = df({ month: 'long', year: 'numeric' }), dFull = df({ day: 'numeric', month: 'long', year: 'numeric' }), dMon = df({ month: 'short' }),
-  dTime = df({ hour: 'numeric', minute: '2-digit' }), hijri = df({ day: 'numeric', month: 'long' }, 'ar-SA-u-ca-islamic-umalqura-nu-latn');
+  dTime = df({ hour: 'numeric', minute: '2-digit' }), hijri = df({ day: 'numeric', month: 'long' }, true);
 const hp = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'numeric' });
 export const SEASONS = ['رمضان', 'عيد الفطر', 'عيد الأضحى', 'اليوم الوطني', 'يوم التأسيس', 'عيد الأم', 'تخرج', 'زواج ومناسبات', 'أخرى'];
 export function seasonOf(s) {
@@ -149,18 +152,18 @@ export const bars = (list, total) => h`<div class="bars">${list.map(([k, v]) => 
 export function lineChart(el, labels, ss) {
   const draw = () => {
     const W = el.clientWidth, H = el.clientHeight || 190; if (!W) return;
-    const mx = Math.max(1, ...ss.flatMap((s) => s.data)), n = labels.length, x = (i) => n < 2 ? W / 2 : W - 10 - i * (W - 20) / (n - 1), y = (v) => H - 26 - v / mx * (H - 48);
+    const mx = Math.max(1, ...ss.flatMap((s) => s.data)), n = labels.length, rtl = document.documentElement.dir !== 'ltr', x = (i) => n < 2 ? W / 2 : rtl ? W - 10 - i * (W - 20) / (n - 1) : 10 + i * (W - 20) / (n - 1), y = (v) => H - 26 - v / mx * (H - 48);
     const path = (d) => d.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
     const step = Math.ceil(n / Math.max(2, Math.floor(W / 74)));
     el.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="رسم الدخل والصرف">
       ${[0, .5, 1].map((t) => `<line class="grid" x1="0" x2="${W}" y1="${y(mx * t)}" y2="${y(mx * t)}"/>`).join('')}
-      <text class="ax" x="${W - 2}" y="${y(mx) - 5}" text-anchor="end">${num(Math.round(mx))}</text>
+      <text class="ax" x="${rtl ? W - 2 : 2}" y="${y(mx) - 5}" text-anchor="${rtl ? 'end' : 'start'}">${num(Math.round(mx))}</text>
       ${labels.map((l, i) => i % step ? '' : `<text class="ax" x="${Math.min(W - 24, Math.max(24, x(i)))}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>`).join('')}
       ${ss.map((s) => n < 2 ? `<circle class="${s.cls} dot" cx="${x(0)}" cy="${y(s.data[0])}" r="6"/>` : `<path class="ln ${s.cls}" d="${path(s.data)}"/>`).join('')}
       <g class="hv" hidden><line class="cross" y1="10" y2="${H - 26}"/>${ss.map((s) => `<circle class="${s.cls} dot" r="5"/>`).join('')}</g></svg><div class="tip" hidden></div>`;
     const g = $('.hv', el), tip = $('.tip', el);
     const move = (e) => {
-      const px = e.clientX - el.getBoundingClientRect().left, i = n < 2 ? 0 : Math.max(0, Math.min(n - 1, Math.round((W - 10 - px) / ((W - 20) / (n - 1)))));
+      const px = e.clientX - el.getBoundingClientRect().left, i = n < 2 ? 0 : Math.max(0, Math.min(n - 1, Math.round((rtl ? W - 10 - px : px - 10) / ((W - 20) / (n - 1)))));
       g.removeAttribute('hidden'); tip.hidden = false; $('line', g).setAttribute('x1', x(i)); $('line', g).setAttribute('x2', x(i));
       $$('circle', g).forEach((c, k) => { c.setAttribute('cx', x(i)); c.setAttribute('cy', y(ss[k].data[i])); });
       tip.innerHTML = h`<b>${labels[i]}</b>${ss.map((s) => h`<span><i class="${s.cls}"></i>${s.name} ${money(s.data[i])}</span>`)}`.s;
