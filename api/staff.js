@@ -1,7 +1,7 @@
-// المدير ينشئ حسابات موظفيه ويغيّر كلمات مرورهم
+// المدير ينشئ حسابات موظفيه ومشاهديه ويغيّر كلمات مرورهم
 import { sb, handler, Fail, SERVICE } from './_supabase.js';
 
-export default handler(async ({ project, action, name, email, password, user_id }, token) => {
+export default handler(async ({ project, action, name, email, password, user_id, role }, token) => {
   if (!SERVICE) throw new Fail(503, 'أضف SUPABASE_SERVICE_ROLE_KEY في إعدادات Vercel لتفعيل إضافة الموظفين');
   // الفحص بهوية المستخدم: هل هو مدير فعّال في مشروع معتمد؟
   const ok = await sb('/rest/v1/rpc/is_manager', { method: 'POST', token, body: { pid: project } });
@@ -19,7 +19,7 @@ export default handler(async ({ project, action, name, email, password, user_id 
       throw e;
     }
     try {
-      await sb('/rest/v1/members', { ...admin, method: 'POST', body: { project_id: project, user_id: user.id, role: 'staff', display_name: name, email } });
+      await sb('/rest/v1/members', { ...admin, method: 'POST', body: { project_id: project, user_id: user.id, role: role === 'viewer' ? 'viewer' : 'staff', display_name: name, email } });
     } catch (e) { await sb(`/auth/v1/admin/users/${user.id}`, { ...admin, method: 'DELETE' }).catch(() => {}); throw e; }
     return { ok: true };
   }
@@ -28,7 +28,7 @@ export default handler(async ({ project, action, name, email, password, user_id 
     if (!/^[0-9a-f-]{36}$/.test(user_id || '')) throw new Fail(400, 'الموظف غير محدد');
     const all = await sb(`/rest/v1/members?user_id=eq.${user_id}&select=project_id,role`, admin);
     // لا يغيّر المدير كلمة مرور حساب له علاقة بأي مشروع آخر
-    if (all.length !== 1 || all[0].project_id !== project || all[0].role !== 'staff')
+    if (all.length !== 1 || all[0].project_id !== project || !['staff', 'viewer'].includes(all[0].role))
       throw new Fail(403, 'لا يمكن تغيير كلمة مرور هذا الحساب من هنا');
     await sb(`/auth/v1/admin/users/${user_id}`, { ...admin, method: 'PUT', body: { password } });
     return { ok: true };
