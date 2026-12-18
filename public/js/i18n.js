@@ -1,6 +1,10 @@
 // اللغة: العربية هي لغة الكود، والإنجليزية تُترجم من القاموس عند العرض
 // Language: the interface is written in Arabic; English is applied from this dictionary at render time.
 const EN = {
+  'المشاهد يرى الرئيسية والتقارير فقط، ولا يُدخل أو يعدّل أي شيء. أعطه البريد وكلمة المرور ليدخل بهما': 'A viewer only sees home and reports and can\'t enter or change anything. Give them the email and password to sign in',
+  'والمشاهد يرى الرئيسية والتقارير فقط، ولا يُدخل أو يعدّل أي شيء': 'A viewer only sees home and reports and can\'t enter or change anything',
+  'مشاهد: الرئيسية والتقارير': 'Viewer: home and reports',
+  'الموظفون والمشاهدون': 'Staff and viewers', 'إضافة مشاهد': 'Add viewer', 'أضيف المشاهد': 'Viewer added', 'المشاهد': 'Viewer', 'مشاهد': 'Viewer', 'الشريك': 'Partner',
   'كل موظف يسجّل الدخل ويرى ما سجّله، ويبيع ويستلم البضاعة ويضيف منتجات. اضغط «الصلاحيات» بجانب أي موظف لتعطيه أكثر من ذلك': 'Every staff member can record income and see what they recorded, sell and receive stock, and add products. Press "Permissions" next to anyone to give them more',
   'لكل مشروع بياناته وموظفوه، ولا يراها غيرك. إذا كنت موظفاً وتوقف حسابك فتواصل مع مديرك': 'Each project has its own data and staff, and nobody else can see them. If you are staff and your account was paused, contact your manager',
   'اكتب ما بعته بكلامك، أو صوّر دفتر المبيعات أو ورقة الشبكة. تراجع النتيجة قبل حفظها': 'Describe what you sold in your own words, or photograph the sales book or card-machine slip. You review the result before saving',
