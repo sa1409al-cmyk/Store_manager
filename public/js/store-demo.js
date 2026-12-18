@@ -4,13 +4,14 @@ import { prompt, schema, clean } from './ai-spec.js';
 
 export function demoStore() {
   let s = 7, n = 0; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, pick = (a) => a[Math.floor(rnd() * a.length)], id = () => `d${++n}`;
-  const P = 'demo', T = iso(), who = { manager: 'u1', staff: 'u2', owner: 'u1' }; let role = 'manager';
+  const P = 'demo', T = iso(), who = { manager: 'u1', staff: 'u2', viewer: 'u4', owner: 'u1' }; let role = 'manager';
   const now = (d, hh = 10) => { const x = new Date(`${d}T${String(hh).padStart(2, '0')}:20:00`), lim = Date.now() - (24 - hh) * 6e4; return new Date(Math.min(+x, lim)).toISOString(); };   // لا وقت في المستقبل
   const db = {
     projects: [{ id: P, name: 'Patchuoli', currency: 'SAR', status: 'approved' }],
     members: [{ id: 'm1', project_id: P, user_id: 'u1', role: 'manager', display_name: 'المدير', email: 'manager@example.com', active: true },
       { id: 'm2', project_id: P, user_id: 'u2', role: 'staff', display_name: 'موظف الاستقبال', email: 'staff@example.com', active: true, perms: ['income_all', 'orders'] },
-      { id: 'm3', project_id: P, user_id: 'u3', role: 'staff', display_name: 'منسّق الورد', email: 'florist@example.com', active: false, perms: [] }],
+      { id: 'm3', project_id: P, user_id: 'u3', role: 'staff', display_name: 'منسّق الورد', email: 'florist@example.com', active: false, perms: [] },
+      { id: 'm4', project_id: P, user_id: 'u4', role: 'viewer', display_name: 'الشريك', email: 'partner@example.com', active: true, perms: [] }],
     products: [['R1001', 'ورد جوري أحمر', 'ورد طبيعي', 'حبة', 8, 3.5, 140, 60], ['R1002', 'ورد جوري أبيض', 'ورد طبيعي', 'حبة', 8, 3.5, 46, 60], ['T1001', 'توليب بنفسجي', 'ورد طبيعي', 'حبة', 10, 5, 90, 40],
       ['L1001', 'ليليوم', 'ورد طبيعي', 'حبة', 15, 8, 12, 25], ['B2001', 'باقة باتشولي', 'باقات', 'باقة', 220, 95, 14, 5], ['B2002', 'باقة العيد', 'باقات', 'باقة', 180, 80, 22, 10],
       ['G3001', 'صندوق هدايا مخمل', 'هدايا', 'قطعة', 85, 38, 31, 12], ['G3002', 'شمعة باتشولي', 'هدايا', 'قطعة', 65, 27, 4, 10], ['V4001', 'فازة زجاج', 'مستلزمات', 'قطعة', 45, 18, 19, 8], ['W4002', 'ورق تغليف كوري', 'مستلزمات', 'رول', 30, 12, 26, 10]]
@@ -41,7 +42,8 @@ export function demoStore() {
   order(31, 0, 'أم خالد', [['B2001', 2], ['G3002', 2]], 300, 'ready', '17:00'); order(32, 1, 'شركة الواحة', [['B2001', 4]], 400, 'preparing', '10:30'); order(33, 5, 'نورة', [['R1001', 60], ['V4001', 6]], 250, 'new', '16:00');
   order(34, 0, 'عائلة السالم', [['B2002', 18], ['G3001', 10]], 1500, 'new', '20:00', '2027-02-12'); order(35, 0, 'مجلس الحي', [['B2002', 30]], 2000, 'new', '09:00', '2027-03-09'); order(36, 0, 'هند', [['B2001', 3], ['G3001', 6]], 0, 'new', '18:00', '2027-03-10');
 
-  const perms = () => role === 'staff' ? db.members.find((m) => m.user_id === 'u2').perms : null;
+  const perms = () => role === 'staff' ? db.members.find((m) => m.user_id === 'u2').perms : role === 'viewer' ? ['reports'] : null;
+  const ro = () => { if (role === 'viewer') throw new Error('لا تملك صلاحية لهذه العملية'); };
   const can = (p) => !perms() || perms().includes(p);
   const need = (p) => { if (!can(p)) throw new Error('لا تملك صلاحية لهذه العملية'); };
   const mgr = () => need('_manager');
@@ -83,14 +85,15 @@ export function demoStore() {
   return {
     mode: 'demo', setRole: (r) => { role = r; }, role: () => role,
     session: async () => ({ id: who[role], email: 'demo' }), onRecovery() {}, signOut: async () => {},
-    me: async () => ({ isAdmin: role === 'owner', projects: db.projects.map((p) => ({ ...p, role: role === 'staff' ? 'staff' : 'manager', perms: perms() || [], person: db.members.find((m) => m.user_id === who[role]).display_name })) }),
+    me: async () => ({ isAdmin: role === 'owner', projects: db.projects.map((p) => ({ ...p, role: ['staff', 'viewer'].includes(role) ? role : 'manager', perms: perms() || [], person: db.members.find((m) => m.user_id === who[role]).display_name })) }),
     async list(t, { from, to, dateCol = 'date', order = dateCol, asc = false, eq = {} }) {
-      if (role === 'staff' && (t === 'members' || (t === 'orders' && !can('orders')) || (t === 'expenses' && !['expenses_view', 'expenses_edit', 'reports'].some(can)))) return [];
+      if (['staff', 'viewer'].includes(role) && (t === 'members' || (t === 'orders' && !can('orders')) || (t === 'expenses' && !['expenses_view', 'expenses_edit', 'reports'].some(can)))) return [];
       const r = db[t].filter((x) => (!from || x[dateCol] >= from) && (!to || x[dateCol] <= to) && Object.entries(eq).every(([k, v]) => x[k] === v) && (role !== 'staff' || t !== 'income' || can('income_all') || can('reports') || x.created_by === 'u2'));
       const c = (a, b) => a < b ? -1 : a > b ? 1 : 0;
       return structuredClone(r.sort((a, b) => (asc ? 1 : -1) * c(a[order], b[order]) || c(b.created_at || '', a.created_at || '')));
     },
     async insert(t, rows) {
+      ro();
       return (Array.isArray(rows) ? rows : [rows]).map((x) => {
         if (t === 'products' && db.products.some((p) => p.active && p.code === x.code)) throw new Error('products_code_once');
         const r = { id: id(), created_by: who[role], created_at: new Date().toISOString(), ...(t === 'products' ? { qty: 0, cost: 0, active: true } : {}), ...(t === 'expenses' ? { status: 'approved' } : {}), ...x }; db[t].push(r); return structuredClone(r);
@@ -101,8 +104,8 @@ export function demoStore() {
       need(NEED[t] || '_manager'); if (t === 'income') db.stock_moves.filter((m) => m.income_id === i && m.type === 'sale').forEach((m) => { const p = db.products.find((x) => x.id === m.product_id); p.qty -= m.delta; move(p, 'return', -m.delta, { note: 'إلغاء بيع' }); });
       db[t] = db[t].filter((x) => x.id !== i);
     },
-    async setCost(_, pid, cost) { prod(pid).cost = cost; },
-    rpc: async (f, a) => rpcs[f](structuredClone(a || {})),
+    async setCost(_, pid, cost) { ro(); prod(pid).cost = cost; },
+    rpc: async (f, a) => { if (!['reserved_stock', 'member_names', 'set_my_name', 'admin_projects'].includes(f)) ro(); return rpcs[f](structuredClone(a || {})); },
     memberNames: async () => rpcs.member_names(),
     async ai({ kind, text, file, today }) {
       const smp = await window.claude?.use?.('sample');
@@ -111,7 +114,7 @@ export function demoStore() {
       try { return clean(kind, await smp.json(ask, file ? { images: [file] } : {}), today); }
       catch (e) { throw new Error(e?.code === 'not_granted' ? 'اسمح للصفحة باستخدام Claude لتجربة القراءة الذكية' : 'تعذرت القراءة الآن، حاول مرة أخرى أو أدخل يدوياً'); }
     },
-    async staff({ action, name, email }) { if (action === 'create') db.members.push({ id: id(), project_id: P, user_id: id(), role: 'staff', display_name: name, email, active: true, perms: [] }); return { ok: true }; },
+    async staff({ action, name, email, role: r }) { if (action === 'create') db.members.push({ id: id(), project_id: P, user_id: id(), role: r === 'viewer' ? 'viewer' : 'staff', display_name: name, email, active: true, perms: [] }); return { ok: true }; },
     uploadInvoice: async (_, blob) => `data:${blob.type};base64,${await b64(blob)}`, invoiceUrl: async (p) => p, removeInvoice: async () => {},
   };
 }
