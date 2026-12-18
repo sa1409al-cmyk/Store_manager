@@ -1,0 +1,125 @@
+// الدخل والصرف
+import { $, h, raw, icon, shape, num, money, sum, group, METHODS, iso, addDays, range, dShort, dTime, modal, searchBar, liveTable, confirmBox, toast, errText, field, table, seg, bars, shrink } from './ui.js';
+import { INCOME_CATS, EXPENSE_CATS } from './ai-spec.js';
+
+const st = { inc: { kind: 'month', off: 0 }, exp: { kind: 'month', off: 0 } };
+export const KINDS = { day: 'يوم', week: 'أسبوع', month: 'شهر', year: 'سنة' };
+export const rangeBar = (r) => h`<div class="rb">${seg('kind', KINDS, r.kind)}<div class="nav"><button class="ib" data-do="off" data-v="-1" aria-label="الفترة السابقة">${icon('next')}</button><b>${r.label}</b><button class="ib" data-do="off" data-v="1" aria-label="الفترة التالية" ${raw(r.off >= 0 ? 'disabled' : '')}>${icon('prev')}</button></div></div>`;
+export const rangeActs = (s, ctx) => ({ kind: (d) => { s.kind = d.v; s.off = 0; ctx.redraw(); }, off: (d) => { s.off = Math.min(0, s.off + +d.v); ctx.redraw(); } });
+const SRC = { manual: 'يدوي', ai: 'ذكي', sale: 'مسح كود', order: 'طلب' };
+const dateAttr = (ctx) => ctx.manager ? '' : `min="${addDays(iso(), -1)}" max="${iso()}"`;
+
+const incomeForm = (ctx, r = {}) => h`<div class="fg">${field('المبلغ', 'amount', { num: 1, req: 1, value: r.amount })}${field('التاريخ', 'date', { type: 'date', req: 1, value: r.date || iso(), attr: dateAttr(ctx) })}
+  ${field('طريقة الدفع', 'method', { options: METHODS, value: r.method })}${field('التصنيف', 'category', { options: [...new Set([...INCOME_CATS, r.category].filter(Boolean))], value: r.category })}${field('الوصف', 'description', { cls: 'full', value: r.description, ph: 'مثال: باقة ورد جوري' })}</div>`;
+const pos = (v) => { const n = +v.amount; if (!(n > 0)) throw new Error('أدخل مبلغاً أكبر من صفر'); return { ...v, amount: n }; };
+
+export async function income(ctx, el) {
+  const { store, pid, manager } = ctx, s = st.inc, r = range(s.kind, s.off);
+  const [rows, mem] = await Promise.all([store.list('income', { project: pid, from: r.from, to: r.to }), manager ? store.list('members', { project: pid, dateCol: 'created_at' }) : []]);
+  const names = Object.fromEntries(mem.map((m) => [m.user_id, m.display_name])), total = sum(rows);
+  el.innerHTML = h`<header class="ph"><h1>الدخل</h1><button class="btn beige" data-do="add">${icon('plus')} إدخال يدوي</button></header>
+  <section class="card purple smart">${shape('flower')}<h2>${icon('spark')} تسجيل تلقائي</h2><p>اكتب ما بعته بكلامك، أو صوّر دفتر المبيعات أو ورقة الشبكة. تراجع النتيجة قبل حفظها.</p>
+    <form id="smart"><textarea id="smart-text" rows="2" aria-label="وصف المبيعات" placeholder="مثال: بعت اليوم ٣ باقات بـ ٤٥٠ شبكة وشمعة ٦٥ كاش"></textarea>
+    <div class="row"><label class="btn line file">${icon('camera')} <span>أرفق صورة</span><input type="file" id="smart-file" accept="image/*"></label><button class="btn ink" type="submit">${icon('spark')} اقرأ وسجّل</button></div></form></section>
+  ${rangeBar(r)}
+  <div class="g3"><section class="card beige">${shape('tulip')}<h2>إجمالي الدخل</h2><p class="big">${money(total)}</p><p>${num(rows.length)} عملية${!manager && ' سجلتها أنت'}</p></section>
+  <section class="card leaf"><h2>حسب طريقة الدفع</h2>${rows.length ? bars(group(rows, (x) => METHODS[x.method]), total) : h`<p>لا يوجد دخل في هذه الفترة</p>`}</section>
+  <section class="card leaf"><h2>حسب التصنيف</h2>${rows.length ? bars(group(rows, (x) => x.category).slice(0, 4), total) : h`<p>لا يوجد دخل في هذه الفترة</p>`}</section></div>
+  <section class="card deep"><h2>العمليات</h2>${searchBar(s.q)}</section>`.s;
+  const lt = liveTable(el, s, rows, (x) => [x.date, dShort(x.date), dTime(new Date(x.created_at)), x.description, x.category, METHODS[x.method], SRC[x.source], names[x.created_by], x.amount, num(x.amount)], (f) => h`${table([
+    { t: 'التاريخ', f: (x) => h`${dShort(x.date)} <small>${dTime(new Date(x.created_at))}</small>` }, { t: 'الوصف', cls: 'grow', f: (x) => x.description || '—' }, { t: 'التصنيف', f: (x) => x.category }, { t: 'الدفع', f: (x) => METHODS[x.method] },
+    { t: 'المصدر', f: (x) => h`<span class="tag">${SRC[x.source]}</span>` }, ...(manager ? [{ t: 'سجّلها', f: (x) => names[x.created_by] || '—' }] : []), { t: 'المبلغ', n: 1, f: (x) => h`<b>${money(x.amount)}</b>` },
+    ...(manager ? [{ t: '', cls: 'acts', f: (x) => h`<button class="ib" data-do="edit" data-id="${x.id}" aria-label="تعديل">${icon('edit')}</button><button class="ib" data-do="del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button>` }] : [])], f.slice(0, ctx.limit), s.q ? 'لا توجد نتيجة مطابقة للبحث.' : 'لا توجد عمليات في هذه الفترة. سجّل أول عملية من الأعلى.')}${ctx.more(f)}`, sum);
+
+  const fi = $('#smart-file', el); fi.onchange = () => { $('.file span', el).textContent = fi.files[0]?.name || 'أرفق صورة'; };
+  $('#smart', el).onsubmit = async (e) => {
+    e.preventDefault(); const text = $('#smart-text', el).value.trim(), f = fi.files[0]; if (!text && !f) { toast('اكتب ما بعته أو أرفق صورة', 1); return; }
+    const b = $('#smart [type=submit]', el); b.disabled = true; b.classList.add('busy');
+    try { const out = await store.ai({ project: pid, kind: 'income', text, file: f ? await shrink(f) : null, today: iso() }); await review(ctx, out); }
+    catch (x) { toast(errText(x), 1); }
+    b.disabled = false; b.classList.remove('busy');
+  };
+  return {
+    ...rangeActs(s, ctx), ...lt,
+    add: async () => { if (await modal({ title: 'إضافة دخل', body: incomeForm(ctx), submit: (v) => store.insert('income', { ...pos(v), project_id: pid, source: 'manual' }) })) { toast('تم الحفظ'); ctx.redraw(); } },
+    edit: async (d) => { const x = rows.find((i) => i.id === d.id); if (await modal({ title: 'تعديل الدخل', body: incomeForm(ctx, x), submit: async (v) => { await store.update('income', x.id, pos(v)); } })) { toast('تم الحفظ'); ctx.redraw(); } },
+    del: async (d) => {
+      const x = rows.find((i) => i.id === d.id);
+      if (await confirmBox('حذف العملية', x.source === 'sale' ? `سيُحذف مبلغ ${num(x.amount)} وتعود البضاعة المباعة إلى المخزون.` : `سيُحذف مبلغ ${num(x.amount)} نهائياً.`, 'حذف')) { try { await store.remove('income', x.id); toast('تم الحذف'); ctx.redraw(); } catch (e) { toast(errText(e), 1); } }
+    },
+  };
+}
+
+// مراجعة ما قرأه الذكاء الاصطناعي قبل الحفظ
+async function review(ctx, { rows, note }) {
+  if (!rows.length) { toast(note || 'لم أجد مبالغ واضحة، أعد الصياغة أو أدخل يدوياً', 1); return; }
+  const ok = await modal({
+    title: `راجع ${num(rows.length)} ${rows.length > 1 ? 'عمليات' : 'عملية'} قبل الحفظ`, wide: true, ok: 'حفظ الكل',
+    body: h`${note && h`<p class="hint">${note}</p>`}${rows.map((r, i) => h`<fieldset class="rv" data-i="${i}"><button type="button" class="ib" data-rm aria-label="استبعاد هذه العملية">${icon('trash')}</button>${incomeForm(ctx, r)}</fieldset>`)}`,
+    setup: (d) => d.addEventListener('click', (e) => { if (e.target.closest('[data-rm]')) e.target.closest('fieldset').remove(); }),
+    submit: async (_, d) => {
+      const out = [...d.querySelectorAll('fieldset')].map((f) => ({ ...pos(Object.fromEntries([...f.querySelectorAll('[name]')].map((x) => [x.name, x.value]))), project_id: ctx.pid, source: 'ai' }));
+      if (!out.length) throw new Error('لا توجد عمليات للحفظ'); await ctx.store.insert('income', out);
+    },
+  });
+  if (ok) { toast('تم حفظ الدخل'); ctx.redraw(); }
+}
+
+const expenseForm = (r = {}) => h`<div class="fg">${field('الإجمالي مع الضريبة', 'amount', { num: 1, req: 1, value: r.amount })}${field('منها ضريبة', 'vat', { num: 1, value: r.vat || 0 })}${field('المورّد', 'vendor', { value: r.vendor })}${field('رقم الفاتورة', 'invoice_no', { value: r.invoice_no })}
+  ${field('التاريخ', 'date', { type: 'date', req: 1, value: r.date || iso() })}${field('التصنيف', 'category', { options: [...new Set([...EXPENSE_CATS, r.category].filter(Boolean))], value: r.category })}${field('طريقة الدفع', 'method', { options: METHODS, value: r.method })}${field('الوصف', 'description', { cls: 'full', value: r.description })}</div>`;
+const posE = (v) => { const x = pos({ ...v, vat: +v.vat || 0 }); if (x.vat >= x.amount) throw new Error('الضريبة يجب أن تكون أقل من الإجمالي'); return x; };
+
+export async function expenses(ctx, el) {
+  const { store, pid } = ctx, s = st.exp, r = range(s.kind, s.off);
+  const [all, drafts] = await Promise.all([store.list('expenses', { project: pid, from: r.from, to: r.to, eq: { status: 'approved' } }), store.list('expenses', { project: pid, eq: { status: 'draft' }, dateCol: 'created_at' })]);
+  const total = sum(all), find = (id) => drafts.find((x) => x.id === id) || all.find((x) => x.id === id);
+  el.innerHTML = h`<header class="ph"><h1>الصرف</h1><button class="btn beige" data-do="add">${icon('plus')} إدخال يدوي</button></header>
+  <section class="card purple smart">${shape('leaf')}<h2>${icon('camera')} صوّر الفاتورة</h2><p>تُقرأ الفاتورة وتُسجَّل كمسودة مع صورتها، ولا تدخل في الحسابات إلا بعد اعتمادك.</p>
+    <div class="row"><label class="btn ink file">${icon('camera')} <span>التقاط صورة</span><input type="file" data-up accept="image/*" capture="environment"></label><label class="btn line file">${icon('plus')} <span>اختيار ملفات</span><input type="file" data-up accept="image/*,application/pdf" multiple></label></div><p id="up-st" role="status"></p></section>
+  ${drafts.length > 0 && h`<section class="card lilac"><h2>بانتظار اعتمادك (${num(drafts.length)})</h2><div class="drafts">${drafts.map((x) => h`<article><div><b>${x.vendor || 'مورّد غير محدد'}</b><span>${x.description}</span><small>${dShort(x.date)}، ${x.category}${x.invoice_no && `، فاتورة ${x.invoice_no}`}</small></div><p>${money(x.amount)}${+x.vat > 0 && h`<small>ضريبة ${num(x.vat)}</small>`}</p>
+    <div class="row"><button class="btn ink sm" data-do="ok" data-id="${x.id}">${icon('check')} اعتماد</button><button class="btn line sm" data-do="edit" data-id="${x.id}">تعديل</button>${x.image_path && h`<button class="btn line sm" data-do="img" data-id="${x.id}">الصورة</button>`}<button class="btn line sm" data-do="del" data-id="${x.id}">رفض</button></div></article>`)}</div></section>`}
+  ${rangeBar(r)}
+  <div class="g2"><section class="card beige">${shape('sprig')}<h2>إجمالي الصرف المعتمد</h2><p class="big">${money(total)}</p><p>${num(all.length)} عملية، منها ضريبة ${num(sum(all, (x) => x.vat))}</p></section>
+  <section class="card leaf"><h2>أين ذهب المبلغ</h2>${all.length ? bars(group(all, (x) => x.category).slice(0, 5), total) : h`<p>لا يوجد صرف في هذه الفترة</p>`}</section></div>
+  <section class="card deep"><h2>العمليات المعتمدة</h2>${searchBar(s.q)}</section>`.s;
+  const lt = liveTable(el, s, all, (x) => [x.date, dShort(x.date), x.vendor, x.invoice_no, x.description, x.category, METHODS[x.method], SRC[x.source], x.amount, num(x.amount), x.vat], (f) => h`${table([{ t: 'التاريخ', f: (x) => h`${dShort(x.date)} <small>${dTime(new Date(x.created_at))}</small>` }, { t: 'المورّد', f: (x) => x.vendor || '—' }, { t: 'الوصف', cls: 'grow', f: (x) => x.description || '—' }, { t: 'التصنيف', f: (x) => x.category }, { t: 'الدفع', f: (x) => METHODS[x.method] }, { t: 'المصدر', f: (x) => h`<span class="tag">${SRC[x.source]}</span>` },
+    { t: 'المبلغ', n: 1, f: (x) => h`<b>${money(x.amount)}</b>` }, { t: '', cls: 'acts', f: (x) => h`${x.image_path && h`<button class="ib" data-do="img" data-id="${x.id}" aria-label="عرض الفاتورة">${icon('eye')}</button>`}<button class="ib" data-do="edit" data-id="${x.id}" aria-label="تعديل">${icon('edit')}</button><button class="ib" data-do="del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button>` }], f.slice(0, ctx.limit), s.q ? 'لا توجد نتيجة مطابقة للبحث.' : 'لا يوجد صرف معتمد في هذه الفترة.')}${ctx.more(f)}`, sum);
+
+  el.querySelectorAll('[data-up]').forEach((inp) => {
+    inp.onchange = async () => {
+      const files = [...inp.files], msg = $('#up-st', el); let done = 0; el.querySelectorAll('[data-up]').forEach((x) => { x.disabled = true; });
+      for (const [i, f] of files.entries()) {
+        msg.textContent = `جارٍ قراءة الفاتورة ${i + 1} من ${files.length}…`; let blob;
+        try {
+          blob = await shrink(f); const out = await store.ai({ project: pid, kind: 'expense', file: blob, today: iso() });
+          if (!out.rows.length) throw new Error(out.note || 'لم أتمكن من قراءة الفاتورة');
+          const image_path = await store.uploadInvoice(pid, blob);
+          await store.insert('expenses', out.rows.map((x) => ({ ...x, vat: Math.min(x.vat, x.amount), project_id: pid, status: 'draft', source: 'ai', image_path }))); done++;
+        } catch (e) {     // تعذرت القراءة: لا تضيع الصورة، يكمل المدير يدوياً
+          toast(`${f.name}: ${errText(e)}`, 1);
+          if (blob) await modal({ title: 'أكمل الفاتورة يدوياً', body: h`<p class="hint">تعذرت القراءة التلقائية. سيتم حفظ الصورة مع ما تدخله.</p>${expenseForm()}`, submit: async (v) => { const x = posE(v); await store.insert('expenses', { ...x, project_id: pid, status: 'approved', source: 'manual', image_path: await store.uploadInvoice(pid, blob) }); done++; } });
+        }
+      }
+      if (done) toast(done > 1 ? `أضيفت ${num(done)} فواتير` : 'أضيفت الفاتورة'); ctx.redraw();
+    };
+  });
+  return {
+    ...rangeActs(s, ctx), ...lt,
+    add: async () => { if (await modal({ title: 'إضافة صرف', body: expenseForm(), submit: (v) => store.insert('expenses', { ...posE(v), project_id: pid, source: 'manual', status: 'approved' }) })) { toast('تم الحفظ'); ctx.redraw(); } },
+    ok: async (d) => { try { await store.update('expenses', d.id, { status: 'approved' }); toast('تم الاعتماد'); ctx.redraw(); } catch (e) { toast(errText(e), 1); } },
+    edit: async (d) => {
+      const x = find(d.id), dr = x.status === 'draft';
+      if (await modal({ title: dr ? 'تعديل واعتماد الفاتورة' : 'تعديل الصرف', ok: dr ? 'حفظ واعتماد' : 'حفظ', body: expenseForm(x), submit: async (v) => { await store.update('expenses', x.id, { ...posE(v), status: 'approved' }); } })) { toast(dr ? 'تم الاعتماد' : 'تم الحفظ'); ctx.redraw(); }
+    },
+    img: async (d) => {
+      try { const x = find(d.id), u = await store.invoiceUrl(x.image_path), pdf = /\.pdf(\?|$)|^data:application\/pdf/.test(u); await modal({ title: x.vendor || 'الفاتورة', wide: true, ok: '', cancel: 'إغلاق', body: pdf ? h`<a class="btn ink" href="${u}" target="_blank" rel="noopener">فتح ملف PDF</a>` : h`<img class="inv" src="${u}" alt="صورة الفاتورة">` }); }
+      catch (e) { toast(errText(e), 1); }
+    },
+    del: async (d) => {
+      const x = find(d.id);
+      if (await confirmBox(x.status === 'draft' ? 'رفض الفاتورة' : 'حذف الصرف', `سيُحذف مبلغ ${num(x.amount)}${x.image_path ? ' مع صورة الفاتورة' : ''} نهائياً.`, 'حذف')) {
+        try { await store.remove('expenses', x.id); if (x.image_path && ![...all, ...drafts].some((y) => y.id !== x.id && y.image_path === x.image_path)) await store.removeInvoice(x.image_path); toast('تم الحذف'); ctx.redraw(); } catch (e) { toast(errText(e), 1); }
+      }
+    },
+  };
+}

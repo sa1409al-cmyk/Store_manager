@@ -1,0 +1,111 @@
+// نسخة تجريبية في الذاكرة ببيانات مولّدة — لا تتصل بأي قاعدة بيانات ولا تحفظ شيئاً
+import { iso, addDays, sum, seasonOf, b64 } from './ui.js';
+import { prompt, schema, clean } from './ai-spec.js';
+
+export function demoStore() {
+  let s = 7, n = 0; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, pick = (a) => a[Math.floor(rnd() * a.length)], id = () => `d${++n}`;
+  const P = 'demo', T = iso(), who = { manager: 'u1', staff: 'u2', owner: 'u1' }; let role = 'manager';
+  const now = (d, hh = 10) => new Date(`${d}T${String(hh).padStart(2, '0')}:20:00`).toISOString();
+  const db = {
+    projects: [{ id: P, name: 'Patchuoli', currency: 'SAR', status: 'approved' }],
+    members: [{ id: 'm1', project_id: P, user_id: 'u1', role: 'manager', display_name: 'المدير', email: 'manager@example.com', active: true },
+      { id: 'm2', project_id: P, user_id: 'u2', role: 'staff', display_name: 'موظف الاستقبال', email: 'staff@example.com', active: true },
+      { id: 'm3', project_id: P, user_id: 'u3', role: 'staff', display_name: 'منسّق الورد', email: 'florist@example.com', active: false }],
+    products: [['R1001', 'ورد جوري أحمر', 'ورد طبيعي', 'حبة', 8, 3.5, 140, 60], ['R1002', 'ورد جوري أبيض', 'ورد طبيعي', 'حبة', 8, 3.5, 46, 60], ['T1001', 'توليب بنفسجي', 'ورد طبيعي', 'حبة', 10, 5, 90, 40],
+      ['L1001', 'ليليوم', 'ورد طبيعي', 'حبة', 15, 8, 12, 25], ['B2001', 'باقة باتشولي', 'باقات', 'باقة', 220, 95, 14, 5], ['B2002', 'باقة العيد', 'باقات', 'باقة', 180, 80, 22, 10],
+      ['G3001', 'صندوق هدايا مخمل', 'هدايا', 'قطعة', 85, 38, 31, 12], ['G3002', 'شمعة باتشولي', 'هدايا', 'قطعة', 65, 27, 4, 10], ['V4001', 'فازة زجاج', 'مستلزمات', 'قطعة', 45, 18, 19, 8], ['W4002', 'ورق تغليف كوري', 'مستلزمات', 'رول', 30, 12, 26, 10]]
+      .map(([code, name, category, unit, price, cost, qty, min_qty]) => ({ id: id(), project_id: P, code, name, category, unit, price, cost, qty, min_qty, active: true })),
+    income: [], expenses: [], stock_moves: [], orders: [],
+    requests: [{ id: 'r1', name: 'مشتل الندى', owner_name: 'صاحب الطلب', owner_email: 'nada@example.com', phone: '0500000001', status: 'pending', created_at: now(T), staff_count: 0 },
+      { id: P, name: 'Patchuoli', owner_name: 'المدير', owner_email: 'manager@example.com', phone: '', status: 'approved', created_at: now(addDays(T, -120)), staff_count: 2 },
+      { id: 'r3', name: 'ركن الهدايا', owner_name: 'صاحبة المتجر', owner_email: 'gifts@example.com', phone: '0500000002', status: 'approved', created_at: now(addDays(T, -40)), staff_count: 3 }],
+  };
+  const move = (p, type, delta, o = {}) => { db.stock_moves.push({ id: id(), project_id: P, product_id: p.id, type, delta, price: p.price, note: '', date: T, created_by: who[role], created_at: new Date().toISOString(), ...o }); };
+  for (let i = 400; i >= 0; i--) {
+    const d = addDays(T, -i), wk = [4, 5].includes(new Date(`${d}T12:00`).getDay()), k = 1 + Math.floor(rnd() * (wk ? 4 : 2.4));
+    for (let j = 0; j < k; j++) {
+      const p = pick(db.products), q = p.price > 100 ? 1 + Math.floor(rnd() * 3) : 3 + Math.floor(rnd() * 12), iid = id(), o = { created_by: pick(['u1', 'u2']), created_at: now(d, 10 + j * 2) };
+      db.income.push({ id: iid, project_id: P, date: d, amount: p.price * q, method: pick(['cash', 'card', 'card', 'transfer']), category: p.category === 'باقات' ? 'باقات' : p.category === 'هدايا' ? 'هدايا' : 'بيع مباشر', description: `${q} × ${p.name}`, source: 'sale', ...o });
+      if (i < 120) move(p, 'sale', -q, { date: d, income_id: iid, ...o });
+    }
+    if (i % 5 === 2) { db.expenses.push({ id: id(), project_id: P, date: d, amount: 250 + Math.round(rnd() * 420), vat: 0, vendor: pick(['مزرعة الورد', 'مورد الزهور']), invoice_no: String(2000 + i), category: 'ورد وبضاعة', method: 'transfer', description: 'ورد وتوريد أسبوعي', status: 'approved', source: pick(['ai', 'manual']), created_at: now(d, 9) }); if (i < 120) move(pick(db.products.slice(0, 4)), 'purchase', 50, { date: d, created_at: now(d, 9) }); }
+    if (d.endsWith('-01')) for (const [c, v, a] of [['إيجار', 'إيجار المحل', 2500], ['رواتب', 'رواتب الموظفين', 3200], ['كهرباء وماء', 'فاتورة الكهرباء', 340]]) db.expenses.push({ id: id(), project_id: P, date: d, amount: a, vat: 0, vendor: v, invoice_no: '', category: c, method: 'transfer', description: '', status: 'approved', source: 'manual', created_at: now(d, 8) });
+  }
+  db.expenses.push({ id: id(), project_id: P, date: T, amount: 402.5, vat: 52.5, vendor: 'مستلزمات التغليف', invoice_no: '7841', category: 'تغليف ومستلزمات', method: 'card', description: 'ورق تغليف وشرائط ساتان', status: 'draft', source: 'ai', created_at: now(T) });
+  const B = (c) => db.products.find((p) => p.code === c);
+  const order = (no, days, customer, items, paid, status, due_time, fixed) => {
+    const due = fixed || addDays(T, days), o = { id: id(), project_id: P, no, customer, phone: '0500000000', season: fixed ? seasonOf(fixed) : days > 3 ? 'زواج ومناسبات' : 'تخرج', due_date: due, due_time, fulfil: no % 2 ? 'delivery' : 'pickup', address: '', notes: '', status, created_at: now(addDays(T, -2)), items: items.map(([c, q]) => ({ id: id(), product_id: B(c).id, name: B(c).name, qty: q, price: B(c).price })) };
+    o.total = sum(o.items, (x) => x.qty * x.price); db.orders.push(o);
+    if (paid) db.income.push({ id: id(), project_id: P, date: addDays(T, -2), amount: paid, method: 'transfer', category: 'طلبات', description: `دفعة طلب #${no} — ${customer}`, source: 'order', order_id: o.id, created_by: 'u1', created_at: now(addDays(T, -2)) });
+  };
+  order(31, 0, 'أم خالد', [['B2001', 2], ['G3002', 2]], 300, 'ready', '17:00'); order(32, 1, 'شركة الواحة', [['B2001', 4]], 400, 'preparing', '10:30'); order(33, 5, 'نورة', [['R1001', 60], ['V4001', 6]], 250, 'new', '16:00');
+  order(34, 0, 'عائلة السالم', [['B2002', 18], ['G3001', 10]], 1500, 'new', '20:00', '2027-02-12'); order(35, 0, 'مجلس الحي', [['B2002', 30]], 2000, 'new', '09:00', '2027-03-09'); order(36, 0, 'هند', [['B2001', 3], ['G3001', 6]], 0, 'new', '18:00', '2027-03-10');
+
+  const mgr = () => { if (role === 'staff') throw new Error('لا تملك صلاحية لهذه العملية'); };
+  const prod = (pid) => db.products.find((p) => p.id === pid && p.active);
+  const take = (p, q) => { if (p.qty < q) throw new Error(`الكمية غير كافية من «${p.name}» — المتوفر ${p.qty}`); };
+  const ord = (oid) => db.orders.find((x) => x.id === oid);
+  const rpcs = {
+    sell({ p_items, p_method, p_discount, p_date }) {
+      const c = p_items.map((x) => ({ p: prod(x.id), q: +x.qty })); c.forEach(({ p, q }) => take(p, q));
+      const total = sum(c, (x) => x.q * x.p.price) - (p_discount || 0); if (total <= 0) throw new Error('إجمالي البيع يجب أن يكون أكبر من صفر');
+      const iid = id(); db.income.push({ id: iid, project_id: P, date: p_date, amount: total, method: p_method, category: 'بيع مباشر', description: c.map((x) => `${x.q} × ${x.p.name}`).join('، ') + (p_discount ? ` (خصم ${p_discount})` : ''), source: 'sale', created_by: who[role], created_at: new Date().toISOString() });
+      c.forEach(({ p, q }) => { p.qty -= q; move(p, 'sale', -q, { income_id: iid, date: p_date }); }); return iid;
+    },
+    add_move({ p_product, p_type, p_qty, p_note, p_date }) {
+      const p = prod(p_product); let d = p_type === 'adjust' ? p_qty - p.qty : p_type === 'purchase' ? p_qty : -p_qty; if (p_type === 'adjust') mgr(); else if (!(p_qty > 0)) throw new Error('أدخل كمية أكبر من صفر');
+      if (!d) return; if (d < 0) take(p, -d); p.qty += d; move(p, p_type, d, { note: p_note || '', date: p_date || T });
+    },
+    reserved_stock() { const m = {}; db.orders.filter((o) => ['new', 'preparing', 'ready'].includes(o.status)).forEach((o) => o.items.forEach((i) => { if (i.product_id) m[i.product_id] = (m[i.product_id] || 0) + +i.qty; })); return Object.entries(m).map(([product_id, qty]) => ({ product_id, qty })); },
+    save_order({ p_order, p_items }) {
+      mgr(); const items = p_items.map((x) => ({ ...x, id: id() })), total = sum(items, (x) => x.qty * x.price);
+      if (p_order.id) Object.assign(ord(p_order.id), p_order, { items, total }); else db.orders.push({ ...p_order, id: p_order.id = id(), project_id: P, no: Math.max(0, ...db.orders.map((o) => o.no)) + 1, status: 'new', items, total, created_at: new Date().toISOString() });
+      return p_order.id;
+    },
+    pay_order({ p_order, p_amount, p_method, p_date }) {
+      const o = ord(p_order), left = o.total - sum(db.income.filter((i) => i.order_id === o.id)); if (!(p_amount > 0) || p_amount > left) throw new Error(`المبلغ يجب أن يكون بين 1 والمتبقي ${left}`);
+      db.income.push({ id: id(), project_id: P, date: p_date, amount: p_amount, method: p_method, category: 'طلبات', description: `دفعة طلب #${o.no} — ${o.customer}`, source: 'order', order_id: o.id, created_by: who[role], created_at: new Date().toISOString() });
+    },
+    set_order_status({ p_order, p_status }) {
+      const o = ord(p_order);
+      if (p_status === 'delivered') { const it = o.items.filter((i) => i.product_id); it.forEach((i) => take(prod(i.product_id), i.qty)); it.forEach((i) => { const p = prod(i.product_id); p.qty -= i.qty; move(p, 'sale', -i.qty, { note: `طلب #${o.no}`, order_id: o.id }); }); }
+      o.status = p_status;
+    },
+    set_my_name({ p_name }) { db.members.find((m) => m.user_id === who[role]).display_name = p_name; },
+    admin_projects: () => structuredClone(db.requests),
+    admin_set_status({ p_project, p_status }) { db.requests.find((r) => r.id === p_project).status = p_status; },
+  };
+  return {
+    mode: 'demo', setRole: (r) => { role = r; }, role: () => role,
+    session: async () => ({ id: who[role], email: 'demo' }), onRecovery() {}, signOut: async () => {},
+    me: async () => ({ isAdmin: role === 'owner', projects: db.projects.map((p) => ({ ...p, role: role === 'staff' ? 'staff' : 'manager', person: db.members.find((m) => m.user_id === who[role]).display_name })) }),
+    async list(t, { from, to, dateCol = 'date', order = dateCol, asc = false, eq = {} }) {
+      if (role === 'staff' && ['expenses', 'orders', 'members'].includes(t)) return [];
+      const r = db[t].filter((x) => (!from || x[dateCol] >= from) && (!to || x[dateCol] <= to) && Object.entries(eq).every(([k, v]) => x[k] === v) && (role !== 'staff' || t !== 'income' || x.created_by === 'u2'));
+      const c = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+      return structuredClone(r.sort((a, b) => (asc ? 1 : -1) * c(a[order], b[order]) || c(b.created_at || '', a.created_at || '')));
+    },
+    async insert(t, rows) {
+      return (Array.isArray(rows) ? rows : [rows]).map((x) => {
+        if (t === 'products' && db.products.some((p) => p.active && p.code === x.code)) throw new Error('products_code_once');
+        const r = { id: id(), created_by: who[role], created_at: new Date().toISOString(), ...(t === 'products' ? { qty: 0, cost: 0, active: true } : {}), ...(t === 'expenses' ? { status: 'approved' } : {}), ...x }; db[t].push(r); return structuredClone(r);
+      });
+    },
+    async update(t, i, patch) { mgr(); Object.assign(db[t].find((x) => x.id === i), patch); },
+    async remove(t, i) {
+      mgr(); if (t === 'income') db.stock_moves.filter((m) => m.income_id === i && m.type === 'sale').forEach((m) => { const p = db.products.find((x) => x.id === m.product_id); p.qty -= m.delta; move(p, 'return', -m.delta, { note: 'إلغاء بيع' }); });
+      db[t] = db[t].filter((x) => x.id !== i);
+    },
+    async setCost(_, pid, cost) { prod(pid).cost = cost; },
+    rpc: async (f, a) => rpcs[f](structuredClone(a || {})),
+    async ai({ kind, text, file, today }) {
+      const smp = await window.claude?.use?.('sample');
+      if (!smp) throw new Error('القراءة الذكية تعمل بعد ربط مفتاح Anthropic في الموقع المنشور');
+      const ask = `${prompt(kind, today)}\n\nReply with only JSON matching this schema:\n${JSON.stringify(schema(kind))}\n\n<data>\n${text || 'اقرأ المرفق.'}\n</data>`;
+      try { return clean(kind, await smp.json(ask, file ? { images: [file] } : {}), today); }
+      catch (e) { throw new Error(e?.code === 'not_granted' ? 'اسمح للصفحة باستخدام Claude لتجربة القراءة الذكية' : 'تعذرت القراءة الآن، حاول مرة أخرى أو أدخل يدوياً'); }
+    },
+    async staff({ action, name, email }) { if (action === 'create') db.members.push({ id: id(), project_id: P, user_id: id(), role: 'staff', display_name: name, email, active: true }); return { ok: true }; },
+    uploadInvoice: async (_, blob) => `data:${blob.type};base64,${await b64(blob)}`, invoiceUrl: async (p) => p, removeInvoice: async () => {},
+  };
+}
