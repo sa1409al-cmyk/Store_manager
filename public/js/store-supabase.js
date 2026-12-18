@@ -27,9 +27,9 @@ export async function supabaseStore({ url, key }) {
     setPassword: async (password) => un(await db.auth.updateUser({ password })),
     async me(user) {
       const [m, a] = await Promise.all([
-        db.from('members').select('role, display_name, active, projects(id, name, currency, status)').eq('user_id', user.id).eq('active', true).order('created_at').then(un),
+        db.from('members').select('role, display_name, active, perms, projects(id, name, currency, status)').eq('user_id', user.id).eq('active', true).order('created_at').then(un),
         db.rpc('is_platform_admin').then(un)]);
-      return { isAdmin: a === true, projects: m.filter((x) => x.projects).map((x) => ({ ...x.projects, role: x.role, person: x.display_name })) };
+      return { isAdmin: a === true, projects: m.filter((x) => x.projects).map((x) => ({ ...x.projects, role: x.role, perms: x.perms || [], person: x.display_name })) };
     },
     async list(t, { project, from, to, dateCol = 'date', order = dateCol, asc = false, eq = {} }) {
       const out = [];
@@ -47,6 +47,7 @@ export async function supabaseStore({ url, key }) {
     remove: async (t, id) => { if (!un(await db.from(t).delete().eq('id', id).select('id')).length) throw new Error('row-level security'); },
     setCost: async (project_id, product_id, cost) => un(await db.from('product_costs').upsert({ project_id, product_id, cost })),
     rpc: async (fn, args) => un(await db.rpc(fn, args)),
+    memberNames: async (project) => un(await db.rpc('member_names', { p_project: project })),
     ai: async ({ file, ...p }) => api('/api/ai', { ...p, file: file ? { type: file.type, data: await b64(file) } : undefined }),
     staff: (p) => api('/api/staff', p),
     async uploadInvoice(project, blob) {
