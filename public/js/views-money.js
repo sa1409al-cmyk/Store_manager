@@ -7,29 +7,29 @@ export const KINDS = { day: 'يوم', week: 'أسبوع', month: 'شهر', year:
 export const rangeBar = (r) => h`<div class="rb">${seg('kind', KINDS, r.kind)}<div class="nav"><button class="ib" data-do="off" data-v="-1" aria-label="الفترة السابقة">${icon('next')}</button><b>${r.label}</b><button class="ib" data-do="off" data-v="1" aria-label="الفترة التالية" ${raw(r.off >= 0 ? 'disabled' : '')}>${icon('prev')}</button></div></div>`;
 export const rangeActs = (s, ctx) => ({ kind: (d) => { s.kind = d.v; s.off = 0; ctx.redraw(); }, off: (d) => { s.off = Math.min(0, s.off + +d.v); ctx.redraw(); } });
 const SRC = { manual: 'يدوي', ai: 'ذكي', sale: 'مسح كود', order: 'طلب' };
-const dateAttr = (ctx) => ctx.manager ? '' : `min="${addDays(iso(), -1)}" max="${iso()}"`;
+const dateAttr = (ctx) => ctx.can('income_edit') ? '' : `min="${addDays(iso(), -1)}" max="${iso()}"`;
 
 const incomeForm = (ctx, r = {}) => h`<div class="fg">${field('المبلغ', 'amount', { num: 1, req: 1, value: r.amount })}${field('التاريخ', 'date', { type: 'date', req: 1, value: r.date || iso(), attr: dateAttr(ctx) })}
   ${field('طريقة الدفع', 'method', { options: METHODS, value: r.method })}${field('التصنيف', 'category', { options: [...new Set([...INCOME_CATS, r.category].filter(Boolean))], value: r.category })}${field('الوصف', 'description', { cls: 'full', value: r.description, ph: 'مثال: باقة ورد جوري' })}</div>`;
 const pos = (v) => { const n = +v.amount; if (!(n > 0)) throw new Error('أدخل مبلغاً أكبر من صفر'); return { ...v, amount: n }; };
 
 export async function income(ctx, el) {
-  const { store, pid, manager } = ctx, s = st.inc, r = range(s.kind, s.off);
-  const [rows, mem] = await Promise.all([store.list('income', { project: pid, from: r.from, to: r.to }), manager ? store.list('members', { project: pid, dateCol: 'created_at' }) : []]);
+  const { store, pid } = ctx, s = st.inc, r = range(s.kind, s.off), all = ctx.can('income_all') || ctx.can('reports'), edit = ctx.can('income_edit');
+  const [rows, mem] = await Promise.all([store.list('income', { project: pid, from: r.from, to: r.to }), all ? store.memberNames(pid) : []]);
   const names = Object.fromEntries(mem.map((m) => [m.user_id, m.display_name])), total = sum(rows);
   el.innerHTML = h`<header class="ph"><h1>الدخل</h1><button class="btn beige" data-do="add">${icon('plus')} إدخال يدوي</button></header>
   <section class="card purple smart">${shape('flower')}<h2>${icon('spark')} تسجيل تلقائي</h2><p>اكتب ما بعته بكلامك، أو صوّر دفتر المبيعات أو ورقة الشبكة. تراجع النتيجة قبل حفظها.</p>
     <form id="smart"><textarea id="smart-text" rows="2" aria-label="وصف المبيعات" placeholder="مثال: بعت اليوم ٣ باقات بـ ٤٥٠ شبكة وشمعة ٦٥ كاش"></textarea>
     <div class="row"><label class="btn line file">${icon('camera')} <span>أرفق صورة</span><input type="file" id="smart-file" accept="image/*"></label><button class="btn ink" type="submit">${icon('spark')} اقرأ وسجّل</button></div></form></section>
   ${rangeBar(r)}
-  <div class="g3"><section class="card beige">${shape('tulip')}<h2>إجمالي الدخل</h2><p class="big">${money(total)}</p><p>${num(rows.length)} عملية${!manager && ' سجلتها أنت'}</p></section>
+  <div class="g3"><section class="card beige">${shape('tulip')}<h2>إجمالي الدخل</h2><p class="big">${money(total)}</p><p>${num(rows.length)} عملية${!all && ' سجلتها أنت'}</p></section>
   <section class="card leaf"><h2>حسب طريقة الدفع</h2>${rows.length ? bars(group(rows, (x) => METHODS[x.method]), total) : h`<p>لا يوجد دخل في هذه الفترة</p>`}</section>
   <section class="card leaf"><h2>حسب التصنيف</h2>${rows.length ? bars(group(rows, (x) => x.category).slice(0, 4), total) : h`<p>لا يوجد دخل في هذه الفترة</p>`}</section></div>
   <section class="card deep"><h2>العمليات</h2>${searchBar(s.q)}</section>`.s;
   const lt = liveTable(el, s, rows, (x) => [x.date, dShort(x.date), dTime(new Date(x.created_at)), x.description, x.category, METHODS[x.method], SRC[x.source], names[x.created_by], x.amount, num(x.amount)], (f) => h`${table([
     { t: 'التاريخ', f: (x) => h`${dShort(x.date)} <small>${dTime(new Date(x.created_at))}</small>` }, { t: 'الوصف', cls: 'grow', f: (x) => x.description || '—' }, { t: 'التصنيف', f: (x) => x.category }, { t: 'الدفع', f: (x) => METHODS[x.method] },
-    { t: 'المصدر', f: (x) => h`<span class="tag">${SRC[x.source]}</span>` }, ...(manager ? [{ t: 'سجّلها', f: (x) => names[x.created_by] || '—' }] : []), { t: 'المبلغ', n: 1, f: (x) => h`<b>${money(x.amount)}</b>` },
-    ...(manager ? [{ t: '', cls: 'acts', f: (x) => h`<button class="ib" data-do="edit" data-id="${x.id}" aria-label="تعديل">${icon('edit')}</button><button class="ib" data-do="del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button>` }] : [])], f.slice(0, ctx.limit), s.q ? 'لا توجد نتيجة مطابقة للبحث.' : 'لا توجد عمليات في هذه الفترة. سجّل أول عملية من الأعلى.')}${ctx.more(f)}`, sum);
+    { t: 'المصدر', f: (x) => h`<span class="tag">${SRC[x.source]}</span>` }, ...(all ? [{ t: 'سجّلها', f: (x) => names[x.created_by] || '—' }] : []), { t: 'المبلغ', n: 1, f: (x) => h`<b>${money(x.amount)}</b>` },
+    ...(edit ? [{ t: '', cls: 'acts', f: (x) => h`<button class="ib" data-do="edit" data-id="${x.id}" aria-label="تعديل">${icon('edit')}</button><button class="ib" data-do="del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button>` }] : [])], f.slice(0, ctx.limit), s.q ? 'لا توجد نتيجة مطابقة للبحث.' : 'لا توجد عمليات في هذه الفترة. سجّل أول عملية من الأعلى.')}${ctx.more(f)}`, sum);
 
   const fi = $('#smart-file', el); fi.onchange = () => { $('.file span', el).textContent = fi.files[0]?.name || 'أرفق صورة'; };
   $('#smart', el).onsubmit = async (e) => {
@@ -70,20 +70,20 @@ const expenseForm = (r = {}) => h`<div class="fg">${field('الإجمالي مع
 const posE = (v) => { const x = pos({ ...v, vat: +v.vat || 0 }); if (x.vat >= x.amount) throw new Error('الضريبة يجب أن تكون أقل من الإجمالي'); return x; };
 
 export async function expenses(ctx, el) {
-  const { store, pid } = ctx, s = st.exp, r = range(s.kind, s.off);
+  const { store, pid } = ctx, s = st.exp, r = range(s.kind, s.off), edit = ctx.can('expenses_edit');
   const [all, drafts] = await Promise.all([store.list('expenses', { project: pid, from: r.from, to: r.to, eq: { status: 'approved' } }), store.list('expenses', { project: pid, eq: { status: 'draft' }, dateCol: 'created_at' })]);
   const total = sum(all), find = (id) => drafts.find((x) => x.id === id) || all.find((x) => x.id === id);
-  el.innerHTML = h`<header class="ph"><h1>الصرف</h1><button class="btn beige" data-do="add">${icon('plus')} إدخال يدوي</button></header>
-  <section class="card purple smart">${shape('leaf')}<h2>${icon('camera')} صوّر الفاتورة</h2><p>تُقرأ الفاتورة وتُسجَّل كمسودة مع صورتها، ولا تدخل في الحسابات إلا بعد اعتمادك.</p>
-    <div class="row"><label class="btn ink file">${icon('camera')} <span>التقاط صورة</span><input type="file" data-up accept="image/*" capture="environment"></label><label class="btn line file">${icon('plus')} <span>اختيار ملفات</span><input type="file" data-up accept="image/*,application/pdf" multiple></label></div><p id="up-st" role="status"></p></section>
-  ${drafts.length > 0 && h`<section class="card lilac"><h2>بانتظار اعتمادك (${num(drafts.length)})</h2><div class="drafts">${drafts.map((x) => h`<article><div><b>${x.vendor || 'مورّد غير محدد'}</b><span>${x.description}</span><small>${dShort(x.date)}، ${x.category}${x.invoice_no && `، فاتورة ${x.invoice_no}`}</small></div><p>${money(x.amount)}${+x.vat > 0 && h`<small>ضريبة ${num(x.vat)}</small>`}</p>
-    <div class="row"><button class="btn ink sm" data-do="ok" data-id="${x.id}">${icon('check')} اعتماد</button><button class="btn line sm" data-do="edit" data-id="${x.id}">تعديل</button>${x.image_path && h`<button class="btn line sm" data-do="img" data-id="${x.id}">الصورة</button>`}<button class="btn line sm" data-do="del" data-id="${x.id}">رفض</button></div></article>`)}</div></section>`}
+  el.innerHTML = h`<header class="ph"><h1>الصرف</h1>${edit && h`<button class="btn beige" data-do="add">${icon('plus')} إدخال يدوي</button>`}</header>
+  ${edit && h`<section class="card purple smart">${shape('leaf')}<h2>${icon('camera')} صوّر الفاتورة</h2><p>تُقرأ الفاتورة وتُسجَّل كمسودة مع صورتها، ولا تدخل في الحسابات إلا بعد اعتمادك.</p>
+    <div class="row"><label class="btn ink file">${icon('camera')} <span>التقاط صورة</span><input type="file" data-up accept="image/*" capture="environment"></label><label class="btn line file">${icon('plus')} <span>اختيار ملفات</span><input type="file" data-up accept="image/*,application/pdf" multiple></label></div><p id="up-st" role="status"></p></section>`}
+  ${drafts.length > 0 && h`<section class="card lilac"><h2>${edit ? 'بانتظار اعتمادك' : 'بانتظار الاعتماد'} (${num(drafts.length)})</h2><div class="drafts">${drafts.map((x) => h`<article><div><b>${x.vendor || 'مورّد غير محدد'}</b><span>${x.description}</span><small>${dShort(x.date)}، ${x.category}${x.invoice_no && `، فاتورة ${x.invoice_no}`}</small></div><p>${money(x.amount)}${+x.vat > 0 && h`<small>ضريبة ${num(x.vat)}</small>`}</p>
+    <div class="row">${edit && h`<button class="btn ink sm" data-do="ok" data-id="${x.id}">${icon('check')} اعتماد</button><button class="btn line sm" data-do="edit" data-id="${x.id}">تعديل</button>`}${x.image_path && h`<button class="btn line sm" data-do="img" data-id="${x.id}">الصورة</button>`}${edit && h`<button class="btn line sm" data-do="del" data-id="${x.id}">رفض</button>`}</div></article>`)}</div></section>`}
   ${rangeBar(r)}
   <div class="g2"><section class="card beige">${shape('sprig')}<h2>إجمالي الصرف المعتمد</h2><p class="big">${money(total)}</p><p>${num(all.length)} عملية، منها ضريبة ${num(sum(all, (x) => x.vat))}</p></section>
   <section class="card leaf"><h2>أين ذهب المبلغ</h2>${all.length ? bars(group(all, (x) => x.category).slice(0, 5), total) : h`<p>لا يوجد صرف في هذه الفترة</p>`}</section></div>
   <section class="card deep"><h2>العمليات المعتمدة</h2>${searchBar(s.q)}</section>`.s;
   const lt = liveTable(el, s, all, (x) => [x.date, dShort(x.date), x.vendor, x.invoice_no, x.description, x.category, METHODS[x.method], SRC[x.source], x.amount, num(x.amount), x.vat], (f) => h`${table([{ t: 'التاريخ', f: (x) => h`${dShort(x.date)} <small>${dTime(new Date(x.created_at))}</small>` }, { t: 'المورّد', f: (x) => x.vendor || '—' }, { t: 'الوصف', cls: 'grow', f: (x) => x.description || '—' }, { t: 'التصنيف', f: (x) => x.category }, { t: 'الدفع', f: (x) => METHODS[x.method] }, { t: 'المصدر', f: (x) => h`<span class="tag">${SRC[x.source]}</span>` },
-    { t: 'المبلغ', n: 1, f: (x) => h`<b>${money(x.amount)}</b>` }, { t: '', cls: 'acts', f: (x) => h`${x.image_path && h`<button class="ib" data-do="img" data-id="${x.id}" aria-label="عرض الفاتورة">${icon('eye')}</button>`}<button class="ib" data-do="edit" data-id="${x.id}" aria-label="تعديل">${icon('edit')}</button><button class="ib" data-do="del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button>` }], f.slice(0, ctx.limit), s.q ? 'لا توجد نتيجة مطابقة للبحث.' : 'لا يوجد صرف معتمد في هذه الفترة.')}${ctx.more(f)}`, sum);
+    { t: 'المبلغ', n: 1, f: (x) => h`<b>${money(x.amount)}</b>` }, { t: '', cls: 'acts', f: (x) => h`${x.image_path && h`<button class="ib" data-do="img" data-id="${x.id}" aria-label="عرض الفاتورة">${icon('eye')}</button>`}${edit && h`<button class="ib" data-do="edit" data-id="${x.id}" aria-label="تعديل">${icon('edit')}</button><button class="ib" data-do="del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button>`}` }], f.slice(0, ctx.limit), s.q ? 'لا توجد نتيجة مطابقة للبحث.' : 'لا يوجد صرف معتمد في هذه الفترة.')}${ctx.more(f)}`, sum);
 
   el.querySelectorAll('[data-up]').forEach((inp) => {
     inp.onchange = async () => {
