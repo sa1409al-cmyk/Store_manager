@@ -12,7 +12,7 @@ export const leaveGoods = () => { stopCam?.(); stopCam = null; };
 const label = (p, cur) => h`<div class="lbl"><b>${p.name}</b>${raw(barcodeSVG(p.code))}<span dir="ltr">${p.code}</span><em>${num(p.price)} ${CUR[cur] || cur}</em></div>`;
 
 export async function goods(ctx, el) {
-  const { store, pid, manager } = ctx; leaveGoods();
+  const { store, pid } = ctx, manager = ctx.can('goods_manage'); leaveGoods();
   if (st.pid !== pid) Object.assign(st, { pid, cart: [], tab: 'scan', q: '', cat: '' });
   const [prods, rsv] = await Promise.all([store.list('products', { project: pid, eq: { active: true }, dateCol: 'created_at', order: 'code', asc: true }), store.rpc('reserved_stock', { p_project: pid })]);
   const res = Object.fromEntries(rsv.map((r) => [r.product_id, +r.qty])), by = (c) => prods.find((p) => p.code === c), find = (id) => prods.find((p) => p.id === id);
@@ -22,7 +22,7 @@ export async function goods(ctx, el) {
   async function edit(p, code) {
     const next = () => { const m = Math.max(1000, ...prods.map((x) => +(/^P(\d+)$/.exec(x.code)?.[1] || 0))); return `P${m + 1}`; };
     return modal({
-      title: p ? `تعديل ${p.name}` : 'منتج جديد', body: h`<div class="fg">${field('الاسم', 'name', { req: 1, value: p?.name, ph: 'ورد جوري أحمر' })}${field('الكود', 'code', { req: 1, value: p?.code || code || next(), attr: 'dir="ltr" autocapitalize="characters" autocomplete="off"' })}
+      title: p ? `تعديل: ${p.name}` : 'منتج جديد', body: h`<div class="fg">${field('الاسم', 'name', { req: 1, value: p?.name, ph: 'ورد جوري أحمر' })}${field('الكود', 'code', { req: 1, value: p?.code || code || next(), attr: 'dir="ltr" autocapitalize="characters" autocomplete="off"' })}
         ${field('التصنيف', 'category', { options: [...new Set([...CATS, p?.category].filter(Boolean))], value: p?.category })}${field('الوحدة', 'unit', { options: [...new Set([...UNITS, p?.unit].filter(Boolean))], value: p?.unit })}${field('سعر البيع', 'price', { num: 1, req: 1, value: p?.price })}
         ${manager && field('سعر التكلفة', 'cost', { num: 1, value: p?.cost || '' })}${field('نبّهني إذا نقص عن', 'min_qty', { num: 1, value: p?.min_qty ?? 5 })}${!p && field('الكمية الموجودة الآن', 'qty', { num: 1, value: '' })}</div><p class="hint">الكود حروف إنجليزية وأرقام. إذا كان على المنتج باركود جاهز امسحه في خانة الكود.</p>`,
       setup: (d) => { const c = $('[name=code]', d); c.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); c.value = normCode(c.value); } }; c.onblur = () => { c.value = normCode(c.value); }; },
@@ -108,7 +108,7 @@ export async function goods(ctx, el) {
     edit: async (d) => { if (await edit(find(d.id))) { toast('تم الحفظ'); ctx.redraw(); } },
     label: async (d) => { const p = find(d.id); modal({ title: 'ملصق الباركود', ok: 'طباعة', body: h`<div class="paper">${label(p, ctx.project.currency)}</div><label>عدد الملصقات<input name="n" inputmode="decimal" dir="ltr" value="1"></label>`, submit: (v) => { const n = Math.min(200, Math.max(1, +v.n || 1)); setTimeout(() => printHTML(h`<div class="lbls">${Array(n).fill(label(p, ctx.project.currency))}</div>`), 60); } }); },
     labels: () => printHTML(h`<div class="lbls">${vis().map((p) => label(p, ctx.project.currency))}</div>`),
-    count: async (d) => { const p = find(d.id); if (await modal({ title: `جرد ${p.name}`, body: h`<p class="hint">المسجّل الآن ${num(p.qty)} ${p.unit}. اكتب العدد الفعلي.</p>${field('العدد الفعلي', 'q', { num: 1, req: 1 })}${field('ملاحظة', 'note')}`, submit: (v) => store.rpc('add_move', { p_product: p.id, p_type: 'adjust', p_qty: +v.q, p_note: v.note, p_date: iso() }).then(() => true) })) { toast('تم تحديث الكمية'); ctx.redraw(); } },
+    count: async (d) => { const p = find(d.id); if (await modal({ title: `جرد: ${p.name}`, body: h`<p class="hint">المسجّل الآن ${num(p.qty)} ${p.unit}. اكتب العدد الفعلي.</p>${field('العدد الفعلي', 'q', { num: 1, req: 1 })}${field('ملاحظة', 'note')}`, submit: (v) => store.rpc('add_move', { p_product: p.id, p_type: 'adjust', p_qty: +v.q, p_note: v.note, p_date: iso() }).then(() => true) })) { toast('تم تحديث الكمية'); ctx.redraw(); } },
     del: async (d) => { const p = find(d.id); if (res[p.id]) { toast('المنتج محجوز في طلبات مفتوحة، عدّل الطلبات أولاً', 1); return; } if (await confirmBox('حذف المنتج', `سيختفي «${p.name}» من المخزون ويبقى في سجل الحركة السابقة.`, 'حذف')) { try { await store.update('products', p.id, { active: false }); toast('تم الحذف'); ctx.redraw(); } catch (e) { toast(errText(e), 1); } } },
   });
 }
