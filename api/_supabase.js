@@ -9,8 +9,8 @@ export async function sb(path, { key = ANON, token, method = 'GET', body, header
     method,
     headers: {
       apikey: key,
-      // مفاتيح sb_secret_ الجديدة تُرسل في apikey فقط
-      ...(token || !key.startsWith('sb_') ? { Authorization: `Bearer ${token || key}` } : {}),
+      // خدمة الحسابات تطلب Bearer دائماً، ويقبل Supabase المفتاح الجديد sb_secret_ فيه أيضاً
+      Authorization: `Bearer ${token || key}`,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
