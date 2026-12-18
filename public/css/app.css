@@ -120,8 +120,9 @@ thead{display:none}.tw tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 12p
 html[dir=ltr] .nav .i{transform:scaleX(-1)}
 html[dir=ltr] body{font-family:Alexandria,"Segoe UI",system-ui,sans-serif}
 /* الوضع الليلي: الأخضر للأرضية، والبطاقات بنفسجي داكن */
-:root[data-theme=dark]{color-scheme:dark;--page:#0F1A0D;--side:#182A15;--green:#2E5227;--ink:#F2EEDC;--soft:#B5BFAB;--beige:#FFFBEB;--purple:#B79BE0;
-  --p1:#1C1726;--p2:#251E33;--p3:#30223D;--p4:#46335F;--p5:#7A56A8;--field:#16241A;--field-ink:#F2EEDC;--ph:#97A190;--c1:#E9DDFB;--c2:#9BD88E;--bad:#B3412F}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#0F1A0D;--side:#182A15;--green:#2E5227;--ink:#F2EEDC;--soft:#B5BFAB;--beige:#FFFBEB;--purple:#B79BE0;
-  --p1:#1C1726;--p2:#251E33;--p3:#30223D;--p4:#46335F;--p5:#7A56A8;--field:#16241A;--field-ink:#F2EEDC;--ph:#97A190;--c1:#E9DDFB;--c2:#9BD88E;--bad:#B3412F}}
+:root[data-theme=dark] .card.purple{--field:#5B477A}:root[data-theme=dark] dialog::backdrop{background:#000000c4}
+:root[data-theme=dark]{color-scheme:dark;--page:#000000;--side:#182A15;--green:#2E5227;--ink:#F2EEDC;--soft:#B5BFAB;--beige:#FFFBEB;--purple:#B79BE0;
+  --p1:#1C1726;--p2:#251E33;--p3:#30223D;--p4:#46335F;--p5:#7A56A8;--field:#3D3052;--field-ink:#F7F2FF;--ph:#B4A8C8;--c1:#E9DDFB;--c2:#9BD88E;--bad:#B3412F}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .card.purple{--field:#5B477A}:root:not([data-theme=light]) dialog::backdrop{background:#000000c4}:root:not([data-theme=light]){color-scheme:dark;--page:#000000;--side:#182A15;--green:#2E5227;--ink:#F2EEDC;--soft:#B5BFAB;--beige:#FFFBEB;--purple:#B79BE0;
+  --p1:#1C1726;--p2:#251E33;--p3:#30223D;--p4:#46335F;--p5:#7A56A8;--field:#3D3052;--field-ink:#F7F2FF;--ph:#B4A8C8;--c1:#E9DDFB;--c2:#9BD88E;--bad:#B3412F}}
 html[dir=ltr] :is(td,.rows li>span,.tl a>*,.drafts article span,.drafts article b,.ol h3,.cart b,.quick b,.brand b,.who b){unicode-bidi:plaintext}
