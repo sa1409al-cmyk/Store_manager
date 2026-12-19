@@ -13,6 +13,7 @@ export const h = (st, ...vs) => new Raw(st.reduce((a, s, i) => a + val(vs[i - 1]
 
 // ---- أيقونات ----
 const I = {
+  cal: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
   home: 'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z',
   income: 'M12 4v12m0 0l-5-5m5 5l5-5M5 20h14', expenses: 'M12 16V4m0 0L7 9m5-5l5 5M5 20h14',
   goods: 'M12 21v-8M12 13c-4 0-6-2-6-5 3 0 4 1 6 3 2-2 3-3 6-3 0 3-2 5-6 5zM12 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM12 19c-2 0-4-1-5-3M12 19c2 0 4-1 5-3',
@@ -83,6 +84,50 @@ export function range(kind, off = 0) {
   const from = iso(a), to = iso(b);
   const label = kind === 'day' ? dLong(from) : kind === 'week' ? `${dShort(from)} – ${dShort(to)}` : kind === 'month' ? dMonth(from) : String(a.getFullYear());
   return { kind, off, from, to, label };
+}
+// تقويم لاختيار الفترة: يوم أو أسبوع من شبكة الأيام، شهر من شبكة الأشهر، أو سنة. يرجع الإزاحة عن الفترة الحالية
+const WD = ['أحد', 'إثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت'];
+const TITLE = { day: 'اختر اليوم', week: 'اختر الأسبوع', month: 'اختر الشهر', year: 'اختر السنة' };
+export function pickPeriod(r) {
+  return new Promise((done) => {
+    const T = iso(), now = new Date(), sel = parse(r.from);
+    let view = r.kind === 'month' || r.kind === 'year' ? sel.getFullYear() : `${r.from.slice(0, 7)}`, out = null;
+    const d = document.createElement('dialog'); d.className = 'picker'; d.setAttribute('aria-label', TITLE[r.kind]);
+    document.body.append(d);
+    const draw = () => {
+      let head = '', grid = '';
+      if (r.kind === 'day' || r.kind === 'week') {
+        const first = `${view}-01`, start = addDays(first, -parse(first).getDay()), wk = r.kind === 'week';
+        const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i)).filter((x, i) => i < 35 || x.startsWith(view));
+        head = h`<button type="button" class="ib" data-m="-1" aria-label="الشهر السابق">${icon('next')}</button><b>${dMonth(first)}</b><button type="button" class="ib" data-m="1" aria-label="الشهر التالي" ${raw(view >= T.slice(0, 7) ? 'disabled' : '')}>${icon('prev')}</button>`;
+        grid = h`<div class="days ${wk ? 'wk' : ''}">${WD.map((w) => h`<span>${w}</span>`)}${cells.map((x) => h`<button type="button" data-d="${x}" class="${x.startsWith(view) ? '' : 'o'} ${x === T ? 'now' : ''}" aria-pressed="${x >= r.from && x <= r.to ? 'true' : 'false'}" aria-label="${dFull(x)}" ${raw(x > T ? 'disabled' : '')}>${+x.slice(8)}</button>`)}</div>`;
+      } else if (r.kind === 'month') {
+        head = h`<button type="button" class="ib" data-y="-1" aria-label="السنة السابقة">${icon('next')}</button><b>${String(view)}</b><button type="button" class="ib" data-y="1" aria-label="السنة التالية" ${raw(view >= now.getFullYear() ? 'disabled' : '')}>${icon('prev')}</button>`;
+        grid = h`<div class="mgrid">${Array.from({ length: 12 }, (_, m) => { const k = `${view}-${String(m + 1).padStart(2, '0')}`; return h`<button type="button" data-d="${k}-01" aria-pressed="${r.from.startsWith(k) ? 'true' : 'false'}" class="${T.startsWith(k) ? 'now' : ''}" ${raw(k > T.slice(0, 7) ? 'disabled' : '')}>${dMon(`${k}-01`)}</button>`; })}</div>`;
+      } else {
+        const y0 = now.getFullYear();
+        grid = h`<div class="mgrid">${Array.from({ length: 9 }, (_, i) => y0 - 8 + i).map((y) => h`<button type="button" data-d="${y}-01-01" aria-pressed="${r.from.startsWith(String(y)) ? 'true' : 'false'}" class="${y === y0 ? 'now' : ''}">${String(y)}</button>`)}</div>`;
+      }
+      d.innerHTML = h`<header><h2>${TITLE[r.kind]}</h2><button type="button" class="ib" data-x aria-label="إغلاق">${icon('x')}</button></header>
+        <div class="mb">${head && h`<div class="nav">${head}</div>`}${grid}</div>
+        <footer><button type="button" class="btn line" data-d="${T}">${r.kind === 'day' ? 'اليوم' : r.kind === 'week' ? 'هذا الأسبوع' : r.kind === 'month' ? 'هذا الشهر' : 'هذه السنة'}</button><button type="button" class="btn line" data-x>إلغاء</button></footer>`.s;
+    };
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      if ('x' in b.dataset) return d.close();
+      if (b.dataset.m) { const x = parse(`${view}-01`); x.setMonth(x.getMonth() + +b.dataset.m); view = iso(x).slice(0, 7); return draw(); }
+      if (b.dataset.y) { view += +b.dataset.y; return draw(); }
+      if (b.dataset.d) {
+        const x = parse(b.dataset.d), t0 = parse(T);
+        out = r.kind === 'day' ? Math.round((x - t0) / 864e5)
+          : r.kind === 'week' ? Math.round((parse(addDays(b.dataset.d, -x.getDay())) - parse(addDays(T, -t0.getDay()))) / 6048e5)
+            : r.kind === 'month' ? (x.getFullYear() - t0.getFullYear()) * 12 + x.getMonth() - t0.getMonth() : x.getFullYear() - t0.getFullYear();
+        d.close();
+      }
+    });
+    d.addEventListener('close', () => { d.remove(); done(out == null ? null : Math.min(0, out)); });
+    draw(); d.showModal();
+  });
 }
 export function buckets(r) {     // أعمدة الرسم: أيام أو أشهر
   if (r.kind === 'year') return Array.from({ length: 12 }, (_, m) => { const k = `${r.from.slice(0, 4)}-${String(m + 1).padStart(2, '0')}`; return { key: k, label: dMon(`${k}-01`) }; });
