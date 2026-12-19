@@ -1,6 +1,7 @@
 // اللغة: العربية هي لغة الكود، والإنجليزية تُترجم من القاموس عند العرض
 // Language: the interface is written in Arabic; English is applied from this dictionary at render time.
 const EN = {
+  'عن الأسبوع الماضي': 'vs last week', 'عن الشهر الماضي': 'vs last month', 'عن العام الماضي': 'vs last year', 'عن أمس': 'vs yesterday',
   'المشاهد يرى الرئيسية والتقارير فقط، ولا يُدخل أو يعدّل أي شيء. أعطه البريد وكلمة المرور ليدخل بهما': 'A viewer only sees home and reports and can\'t enter or change anything. Give them the email and password to sign in',
   'والمشاهد يرى الرئيسية والتقارير فقط، ولا يُدخل أو يعدّل أي شيء': 'A viewer only sees home and reports and can\'t enter or change anything',
   'مشاهد: الرئيسية والتقارير': 'Viewer: home and reports',
@@ -591,6 +592,6 @@ export const isDark = () => theme === 'dark' || (theme === 'auto' && matchMedia(
 export function applyTheme() {
   const d = document.documentElement;
   if (theme === 'auto') d.removeAttribute('data-theme'); else d.setAttribute('data-theme', theme);
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', isDark() ? '#000000' : '#FFFEF7');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', isDark() ? '#161616' : '#F8F5EE');
 }
 export function setTheme(t) { theme = t; try { localStorage.setItem('theme', t); } catch { /* غير متاح */ } applyTheme(); }
