@@ -1,11 +1,11 @@
 // الدخل والصرف
-import { $, h, raw, icon, shape, num, money, sum, group, METHODS, iso, addDays, range, dShort, dTime, modal, searchBar, liveTable, confirmBox, toast, errText, field, table, seg, bars, shrink } from './ui.js';
+import { $, h, raw, icon, shape, num, money, sum, group, METHODS, iso, addDays, range, pickPeriod, dShort, dTime, modal, searchBar, liveTable, confirmBox, toast, errText, field, table, seg, bars, shrink } from './ui.js';
 import { INCOME_CATS, EXPENSE_CATS } from './ai-spec.js';
 
 const st = { inc: { kind: 'month', off: 0 }, exp: { kind: 'month', off: 0 } };
 export const KINDS = { day: 'يوم', week: 'أسبوع', month: 'شهر', year: 'سنة' };
-export const rangeBar = (r) => h`<div class="rb">${seg('kind', KINDS, r.kind)}<div class="nav"><button class="ib" data-do="off" data-v="-1" aria-label="الفترة السابقة">${icon('next')}</button><b>${r.label}</b><button class="ib" data-do="off" data-v="1" aria-label="الفترة التالية" ${raw(r.off >= 0 ? 'disabled' : '')}>${icon('prev')}</button></div></div>`;
-export const rangeActs = (s, ctx) => ({ kind: (d) => { s.kind = d.v; s.off = 0; ctx.redraw(); }, off: (d) => { s.off = Math.min(0, s.off + +d.v); ctx.redraw(); } });
+export const rangeBar = (r) => h`<div class="rb">${seg('kind', KINDS, r.kind)}<div class="nav"><button class="ib" data-do="off" data-v="-1" aria-label="الفترة السابقة">${icon('next')}</button><button type="button" class="when" data-do="pick" aria-label="اختيار تاريخ: ${r.label}">${icon('cal')}<b>${r.label}</b></button><button class="ib" data-do="off" data-v="1" aria-label="الفترة التالية" ${raw(r.off >= 0 ? 'disabled' : '')}>${icon('prev')}</button></div></div>`;
+export const rangeActs = (s, ctx) => ({ kind: (d) => { s.kind = d.v; s.off = 0; ctx.redraw(); }, off: (d) => { s.off = Math.min(0, s.off + +d.v); ctx.redraw(); }, pick: async () => { const o = await pickPeriod(range(s.kind, s.off)); if (o != null && o !== s.off) { s.off = o; ctx.redraw(); } } });
 const SRC = { manual: 'يدوي', ai: 'ذكي', sale: 'مسح كود', order: 'طلب' };
 const dateAttr = (ctx) => ctx.can('income_edit') ? '' : `min="${addDays(iso(), -1)}" max="${iso()}"`;
 
