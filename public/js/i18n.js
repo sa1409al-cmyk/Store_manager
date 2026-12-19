@@ -1,6 +1,7 @@
 // اللغة: العربية هي لغة الكود، والإنجليزية تُترجم من القاموس عند العرض
 // Language: the interface is written in Arabic; English is applied from this dictionary at render time.
 const EN = {
+  'اختر اليوم': 'Pick a day', 'اختر الأسبوع': 'Pick a week', 'اختر الشهر': 'Pick a month', 'اختر السنة': 'Pick a year', 'هذا الأسبوع': 'This week', 'هذا الشهر': 'This month', 'هذه السنة': 'This year', 'السنة السابقة': 'Previous year', 'السنة التالية': 'Next year', 'اختيار تاريخ': 'Pick a date',
   'عن الأسبوع الماضي': 'vs last week', 'عن الشهر الماضي': 'vs last month', 'عن العام الماضي': 'vs last year', 'عن أمس': 'vs yesterday',
   'المشاهد يرى الرئيسية والتقارير فقط، ولا يُدخل أو يعدّل أي شيء. أعطه البريد وكلمة المرور ليدخل بهما': 'A viewer only sees home and reports and can\'t enter or change anything. Give them the email and password to sign in',
   'والمشاهد يرى الرئيسية والتقارير فقط، ولا يُدخل أو يعدّل أي شيء': 'A viewer only sees home and reports and can\'t enter or change anything',
