@@ -17,25 +17,47 @@ const st = { kind: 'month', off: 0, cal: 0, day: null }, rp = { kind: 'month', o
 const SERIES = (i, e) => [{ name: 'الدخل', cls: 's1', data: i }, { name: 'الصرف', cls: 's2', data: e }];
 const legend = h`<p class="lg"><span><i class="s1"></i>الدخل</span><span><i class="s2"></i>الصرف</span></p>`;
 
+// بطاقة مؤشر: أيقونة وعنوان، الرقم والتغيّر، ورسم صغير بجانبه
+const pct = (a, b) => b ? Math.round((a - b) / Math.abs(b) * 100) : null;
+const SINCE = { day: 'عن أمس', week: 'عن الأسبوع الماضي', month: 'عن الشهر الماضي', year: 'عن العام الماضي' };
+function mini(vals, kind) {
+  const v = vals.slice(-10); if (v.length < 2) return '';
+  const W = 104, H = 56, n = v.length, mx = Math.max(...v.map(Math.abs), 1), last = n - 1;
+  if (kind === 'line') {
+    const x = (i) => 6 + i * (W - 12) / (n - 1), y = (a) => H - 8 - Math.max(a, 0) / mx * (H - 16), pts = v.map((a, i) => `${x(i).toFixed(1)},${y(a).toFixed(1)}`);
+    return `<svg class="mini" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line class="mk" x1="${x(last)}" x2="${x(last)}" y1="2" y2="${H - 2}"/><polyline points="${pts.join(' ')}"/>${pts.map((p, i) => `<circle class="${i === last ? 'on' : ''}" cx="${p.split(',')[0]}" cy="${p.split(',')[1]}" r="${i === last ? 3.6 : 2.4}"/>`).join('')}</svg>`;
+  }
+  const bw = Math.min(10, (W - 4) / n * .62), gap = (W - bw * n) / Math.max(n - 1, 1);
+  if (kind === 'wave') {
+    return `<svg class="mini" viewBox="0 0 ${W} ${H}" aria-hidden="true">${v.map((a, i) => { const hh = Math.max(4, Math.abs(a) / mx * (H - 8)); return `<rect class="${i === last ? 'on' : ''}" x="${(i * (bw + gap)).toFixed(1)}" y="${((H - hh) / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${(bw / 2).toFixed(1)}"/>`; }).join('')}<line class="mk" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/></svg>`;
+  }
+  return `<svg class="mini" viewBox="0 0 ${W} ${H}" aria-hidden="true">${v.map((a, i) => { const hh = Math.max(5, Math.max(a, 0) / mx * (H - 4)); return `<rect class="${i === last ? 'on' : ''}" x="${(i * (bw + gap)).toFixed(1)}" y="${(H - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${(bw / 2).toFixed(1)}"/>`; }).join('')}</svg>`;
+}
+export const kpiCard = ({ title, ic, value, ch, since, note, vals, kind = 'bars', hero }) => h`<section class="card kc ${hero ? 'beige' : ''}"><div class="kh"><span class="ki">${icon(ic)}</span><h2>${title}</h2></div><div class="kb"><div><p class="kv">${value}</p><p class="tr">${ch == null ? note : h`<b>${ch >= 0 ? '▲' : '▼'} ${num(Math.abs(ch))}%</b> ${since}`}</p></div>${raw(mini(vals || [], kind))}</div></section>`;
+
 export async function home(ctx, el) {
   const { store, pid, project } = ctx, r = range(st.kind, 0), T = iso(), el_ = (parse(T) - parse(r.from)) / 864e5;
   // المقارنة مع نفس عدد الأيام من الفترة السابقة
   const pr = range(st.kind, -1), pTo = [addDays(pr.from, Math.round(el_)), pr.to].sort()[0];
-  const [inc, exp, pin, dr, prods, mv, ords] = await Promise.all([
+  const [inc, exp, pin, dr, prods, mv, ords, pex] = await Promise.all([
     store.list('income', { project: pid, from: r.from, to: r.to }), store.list('expenses', { project: pid, from: r.from, to: r.to, eq: { status: 'approved' } }), store.list('income', { project: pid, from: pr.from, to: pTo }),
-    store.list('expenses', { project: pid, eq: { status: 'draft' }, dateCol: 'created_at' }), store.list('products', { project: pid, eq: { active: true }, dateCol: 'created_at' }), store.list('stock_moves', { project: pid, from: r.from, to: r.to }), store.list('orders', { project: pid, dateCol: 'due_date', asc: true })]);
+    store.list('expenses', { project: pid, eq: { status: 'draft' }, dateCol: 'created_at' }), store.list('products', { project: pid, eq: { active: true }, dateCol: 'created_at' }), store.list('stock_moves', { project: pid, from: r.from, to: r.to }), store.list('orders', { project: pid, dateCol: 'due_date', asc: true }), store.list('expenses', { project: pid, from: pr.from, to: pTo, eq: { status: 'approved' } })]);
   const ti = sum(inc), te = sum(exp), tp = sum(pin), ch = tp ? Math.round((ti - tp) / tp * 100) : null, low = prods.filter((p) => +p.qty <= +p.min_qty).sort((a, b) => a.qty / (a.min_qty || 1) - b.qty / (b.min_qty || 1));
   const open = ords.filter((o) => !['delivered', 'cancelled'].includes(o.status)), pn = Object.fromEntries(prods.map((p) => [p.id, p.name])), top = group(mv.filter((m) => ['sale', 'return'].includes(m.type) && pn[m.product_id]), (m) => pn[m.product_id], (m) => -m.delta).filter((x) => x[1] > 0).slice(0, 5);
-  const hr = new Date().getHours(), bs = buckets(r).filter((b) => b.key <= T), meth = group(inc, (x) => METHODS[x.method]).slice(0, 3);
+  const hr = new Date().getHours(), bs = buckets(r).filter((b) => b.key <= T), meth = group(inc, (x) => METHODS[x.method]).slice(0, 3), te0 = sum(pex);
+  const si = series(bs, inc), se = series(bs, exp), cnt = bs.map((b) => inc.filter((x) => x.date.startsWith(b.key)).length), since = SINCE[st.kind], none = 'لا توجد فترة سابقة للمقارنة';
   const c0 = parse(T); c0.setDate(1); c0.setMonth(c0.getMonth() + st.cal); const ym = iso(c0).slice(0, 7), start = addDays(`${ym}-01`, -c0.getDay()), sel = st.day, list = sel ? ords.filter((o) => o.due_date === sel && o.status !== 'cancelled') : open.slice(0, 4);
   const cmp = { day: 'أمس', week: 'الأسبوع الماضي حتى مثل هذا اليوم', month: 'الشهر الماضي حتى مثل هذا اليوم', year: 'العام الماضي حتى مثل هذا اليوم' }[st.kind];
-  el.innerHTML = h`<div class="home ${ctx.can('orders') ? '' : 'solo'}"><div class="hm"><header class="ph"><div><h1>${hr < 12 ? 'صباح الخير' : 'مساء الخير'}، ${project.person}</h1><p>${ctx.can('orders') && (open.length ? `${num(open.length)} طلبات مفتوحة، أقربها ${dLong(open[0].due_date)}.` : 'لا توجد طلبات مفتوحة.')}${dr.length > 0 && ctx.can('expenses_edit') && h` <a href="#expenses">${num(dr.length)} فاتورة بانتظار اعتمادك</a>`}</p></div>${seg('kind', { ...KINDS, day: 'اليوم' }, st.kind)}</header>
-    <div class="kpi">
-      <section class="card beige k1">${shape('flower')}<h2>الدخل</h2><p class="big">${money(ti)}</p><p class="cmp">${ch == null ? 'لا توجد فترة سابقة للمقارنة' : h`<b>${ch >= 0 ? '▲' : '▼'} ${num(Math.abs(ch))}%</b> عن ${cmp}`}</p><div class="split">${meth.map(([k, v]) => h`<div><b><bdi>${num(v)}</bdi></b><span>${k}</span></div>`)}</div></section>
-      <section class="card leaf k2">${shape('tulip')}<div class="hd"><h2>الدخل والصرف</h2>${legend}</div><div class="chart" id="ch"></div></section>
-      <section class="card leaf k3">${shape('sprig')}<h2>الصرف</h2><p class="big">${money(te)}</p><p>${exp.length ? `الأعلى: ${group(exp, (x) => x.category)[0][0]}` : 'لا يوجد صرف معتمد بعد'}</p></section>
-      <section class="card lilac k4">${shape('leaf')}<h2>صافي الربح</h2><p class="big">${money(ti - te)}</p><p>${ti ? `${num(Math.round((ti - te) / ti * 100))}% من الدخل` : 'الدخل ناقص الصرف المعتمد'}</p></section>
-      <section class="card purple k5">${shape('flower')}<h2>متوسط العملية</h2><p class="big">${money(inc.length ? ti / inc.length : 0)}</p><p>${num(inc.length)} عملية</p></section>
+  el.innerHTML = h`<div class="home ${ctx.can('orders') ? '' : 'solo'}"><header class="ph"><div><h1>${hr < 12 ? 'صباح الخير' : 'مساء الخير'}، ${project.person}</h1><p>${ctx.can('orders') && (open.length ? `${num(open.length)} طلبات مفتوحة، أقربها ${dLong(open[0].due_date)}.` : 'لا توجد طلبات مفتوحة.')}${dr.length > 0 && ctx.can('expenses_edit') && h` <a href="#expenses">${num(dr.length)} فاتورة بانتظار اعتمادك</a>`}</p></div>${seg('kind', { ...KINDS, day: 'اليوم' }, st.kind)}</header>
+    <div class="krow">
+      ${kpiCard({ hero: 1, title: 'الدخل', ic: 'income', value: money(ti), ch, since, note: none, vals: si })}
+      ${kpiCard({ title: 'الصرف', ic: 'expenses', value: money(te), ch: pct(te, te0), since, note: exp.length ? `الأعلى: ${group(exp, (x) => x.category)[0][0]}` : 'لا يوجد صرف معتمد بعد', vals: se })}
+      ${kpiCard({ title: 'صافي الربح', ic: 'reports', value: money(ti - te), ch: pct(ti - te, tp - te0), since, note: ti ? `${num(Math.round((ti - te) / ti * 100))}% من الدخل` : 'الدخل ناقص الصرف المعتمد', vals: si.map((a, i) => a - se[i]), kind: 'line' })}
+      ${kpiCard({ title: 'متوسط العملية', ic: 'tag', value: money(inc.length ? ti / inc.length : 0), ch: pin.length && inc.length ? pct(ti / inc.length, tp / pin.length) : null, since, note: `${num(inc.length)} عملية`, vals: si.map((a, i) => cnt[i] ? a / cnt[i] : 0), kind: 'wave' })}
+    </div>
+    <div class="hm"><div class="kpi">
+      <section class="card leaf k2"><div class="hd"><h2>الدخل والصرف</h2>${legend}</div><div class="chart" id="ch"></div></section>
+      <section class="card leaf k8"><h2>حسب طريقة الدفع</h2>${meth.length ? bars(meth, ti) : h`<p>لا يوجد دخل</p>`}</section>
       <section class="card leaf k6"><div class="hd"><h2>قارب على النفاد</h2>${project.role !== 'viewer' && h`<a href="#goods">المخزون</a>`}</div>${low.length ? h`<ul class="rows">${low.slice(0, 5).map((p) => h`<li><span>${p.name}</span><b>${num(p.qty)} <small>من ${num(p.min_qty)}</small></b></li>`)}</ul>` : h`<p>كل الكميات فوق الحد الأدنى.</p>`}</section>
       <section class="card leaf k7"><div class="hd"><h2>الأكثر مبيعاً</h2><span>بالكمية</span></div>${top.length ? h`<ul class="rows">${top.map(([k, v]) => h`<li><span>${k}</span><b>${num(v)}</b></li>`)}</ul>` : h`<p>تظهر هنا بعد أول بيع بالمسح.</p>`}</section>
     </div></div>
@@ -43,18 +65,18 @@ export async function home(ctx, el) {
       <div class="days">${['أحد', 'إثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت'].map((d) => h`<span>${d}</span>`)}${Array.from({ length: 42 }, (_, i) => addDays(start, i)).filter((d, i) => i < 35 || d.startsWith(ym) || addDays(d, -(i % 7)).startsWith(ym)).map((d) => { const k = ords.filter((o) => o.due_date === d && o.status !== 'cancelled').length; return h`<button data-do="day" data-v="${d}" class="${d.startsWith(ym) ? '' : 'o'} ${d === T ? 'now' : ''} ${k ? 'has' : ''}" aria-pressed="${d === sel ? 'true' : 'false'}" aria-label="${dFull(d)}${k ? `، ${k} طلبات` : ''}">${+d.slice(8)}</button>`; })}</div></section>
       <div class="hd"><h2>${sel ? `طلبات ${dShort(sel)}` : 'أقرب الطلبات'}</h2><a href="#orders">كل الطلبات</a></div>
       ${list.length ? h`<ol class="tl">${list.map((o) => h`<li class="${o.status}"><time>${dShort(o.due_date)}<small>${o.due_time || ''}</small></time><a href="#orders"><b>${o.customer}</b><span>${(o.items || []).map((i) => `${num(i.qty)} × ${i.name}`).join('، ')}</span><small>${STATUS[o.status]}، ${o.season}</small></a></li>`)}</ol>` : h`<p class="empty">لا توجد طلبات ${sel ? 'في هذا اليوم' : 'قادمة'}.</p>`}</aside>`}</div>`.s;
-  lineChart($('#ch', el), bs.map((b) => b.label), SERIES(series(bs, inc), series(bs, exp)));
+  lineChart($('#ch', el), bs.map((b) => b.label), SERIES(si, se));
   return { kind: (d) => { st.kind = d.v; ctx.redraw(); }, cal: (d) => { st.cal += +d.v; ctx.redraw(); }, day: (d) => { st.day = st.day === d.v ? null : d.v; ctx.redraw(); } };
 }
 
 export async function reports(ctx, el) {
   const { store, pid, project } = ctx, r = range(rp.kind, rp.off), q = { project: pid, from: r.from, to: r.to, asc: true };
   const [inc, exp] = await Promise.all([store.list('income', q), store.list('expenses', { ...q, eq: { status: 'approved' } })]);
-  const ti = sum(inc), te = sum(exp), bs = buckets(r), si = series(bs, inc), se = series(bs, exp), gi = group(inc, (x) => x.category), ge = group(exp, (x) => x.category), title = { week: 'التقرير الأسبوعي', month: 'التقرير الشهري', year: 'التقرير السنوي', day: 'التقرير اليومي' }[rp.kind];
+  const ti = sum(inc), te = sum(exp), bs = buckets(r), si = series(bs, inc), se = series(bs, exp), upto = bs.filter((b) => b.key <= iso()).length || bs.length, gi = group(inc, (x) => x.category), ge = group(exp, (x) => x.category), title = { week: 'التقرير الأسبوعي', month: 'التقرير الشهري', year: 'التقرير السنوي', day: 'التقرير اليومي' }[rp.kind];
   const body = bs.map((b, i) => ({ ...b, i: si[i], e: se[i] })).filter((b) => b.i || b.e);
   const period = table([{ t: rp.kind === 'year' ? 'الشهر' : 'اليوم', f: (b) => b.label }, { t: 'الدخل', n: 1, f: (b) => money(b.i) }, { t: 'الصرف', n: 1, f: (b) => money(b.e) }, { t: 'الصافي', n: 1, f: (b) => h`<b>${money(b.i - b.e)}</b>` }], body, 'لا توجد بيانات في هذه الفترة.');
   el.innerHTML = h`<header class="ph"><h1>التقارير</h1><div class="row"><button class="btn beige" data-do="xlsx">${icon('down')} ملف Excel</button><button class="btn line" data-do="print">${icon('print')} طباعة أو PDF</button></div></header>
-    ${rangeBar(r)}<div class="g3"><section class="card beige">${shape('flower')}<h2>الدخل</h2><p class="big">${money(ti)}</p><p>${num(inc.length)} عملية</p></section><section class="card leaf">${shape('sprig')}<h2>الصرف</h2><p class="big">${money(te)}</p><p>منه ضريبة ${num(sum(exp, (x) => x.vat))}</p></section><section class="card lilac">${shape('tulip')}<h2>صافي الربح</h2><p class="big">${money(ti - te)}</p><p>${ti ? `${num(Math.round((ti - te) / ti * 100))}% من الدخل` : ''}</p></section></div>
+    ${rangeBar(r)}<div class="krow k3w">${kpiCard({ hero: 1, title: 'الدخل', ic: 'income', value: money(ti), note: `${num(inc.length)} عملية`, vals: si.slice(0, upto) })}${kpiCard({ title: 'الصرف', ic: 'expenses', value: money(te), note: `منه ضريبة ${num(sum(exp, (x) => x.vat))}`, vals: se.slice(0, upto) })}${kpiCard({ title: 'صافي الربح', ic: 'reports', value: money(ti - te), note: ti ? `${num(Math.round((ti - te) / ti * 100))}% من الدخل` : 'الدخل ناقص الصرف المعتمد', vals: si.map((a, i) => a - se[i]).slice(0, upto), kind: 'line' })}</div>
     <section class="card leaf"><div class="hd"><h2>${title}</h2>${legend}</div><div class="chart" id="ch"></div></section>
     <div class="g2"><section class="card leaf"><h2>الدخل حسب التصنيف</h2>${gi.length ? bars(gi, ti) : h`<p>لا يوجد دخل</p>`}</section><section class="card leaf"><h2>الصرف حسب التصنيف</h2>${ge.length ? bars(ge, te) : h`<p>لا يوجد صرف</p>`}</section></div>
     <section class="card deep"><h2>${rp.kind === 'year' ? 'ملخص الأشهر' : 'ملخص الأيام'}</h2>${period}</section>`.s;
