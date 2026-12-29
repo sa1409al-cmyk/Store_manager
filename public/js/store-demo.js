@@ -9,8 +9,8 @@ export function demoStore() {
   const db = {
     projects: [{ id: P, name: 'Patchuoli', currency: 'SAR', status: 'approved' }],
     members: [{ id: 'm1', project_id: P, user_id: 'u1', role: 'manager', display_name: 'المدير', email: 'manager@example.com', active: true },
-      { id: 'm2', project_id: P, user_id: 'u2', role: 'staff', display_name: 'موظف الاستقبال', email: 'staff@example.com', active: true, perms: ['income_all', 'orders'] },
-      { id: 'm3', project_id: P, user_id: 'u3', role: 'staff', display_name: 'منسّق الورد', email: 'florist@example.com', active: false, perms: [] },
+      { id: 'm2', project_id: P, user_id: 'u2', role: 'staff', display_name: 'موظف الاستقبال', email: 'staff@example.com', active: true, perms: ['income', 'goods', 'income_all', 'orders'] },
+      { id: 'm3', project_id: P, user_id: 'u3', role: 'staff', display_name: 'منسّق الورد', email: 'florist@example.com', active: false, perms: ['goods'] },
       { id: 'm4', project_id: P, user_id: 'u4', role: 'viewer', display_name: 'الشريك', email: 'partner@example.com', active: true, perms: [] }],
     products: [['R1001', 'ورد جوري أحمر', 'ورد طبيعي', 'حبة', 8, 3.5, 140, 60], ['R1002', 'ورد جوري أبيض', 'ورد طبيعي', 'حبة', 8, 3.5, 46, 60], ['T1001', 'توليب بنفسجي', 'ورد طبيعي', 'حبة', 10, 5, 90, 40],
       ['L1001', 'ليليوم', 'ورد طبيعي', 'حبة', 15, 8, 12, 25], ['B2001', 'باقة باتشولي', 'باقات', 'باقة', 220, 95, 14, 5], ['B2002', 'باقة العيد', 'باقات', 'باقة', 180, 80, 22, 10],
@@ -44,7 +44,7 @@ export function demoStore() {
 
   const perms = () => role === 'staff' ? db.members.find((m) => m.user_id === 'u2').perms : role === 'viewer' ? ['reports'] : null;
   const ro = () => { if (role === 'viewer') throw new Error('لا تملك صلاحية لهذه العملية'); };
-  const can = (p) => !perms() || perms().includes(p);
+  const can = (p) => !perms() || perms().includes(p) || (p === 'income' && perms().includes('income_edit')) || (p === 'goods' && perms().includes('goods_manage'));
   const need = (p) => { if (!can(p)) throw new Error('لا تملك صلاحية لهذه العملية'); };
   const mgr = () => need('_manager');
   const NEED = { income: 'income_edit', expenses: 'expenses_edit', products: 'goods_manage', product_costs: 'goods_manage' };
@@ -114,7 +114,7 @@ export function demoStore() {
       try { return clean(kind, await smp.json(ask, file ? { images: [file] } : {}), today); }
       catch (e) { throw new Error(e?.code === 'not_granted' ? 'اسمح للصفحة باستخدام Claude لتجربة القراءة الذكية' : 'تعذرت القراءة الآن، حاول مرة أخرى أو أدخل يدوياً'); }
     },
-    async staff({ action, name, email, role: r }) { if (action === 'create') db.members.push({ id: id(), project_id: P, user_id: id(), role: r === 'viewer' ? 'viewer' : 'staff', display_name: name, email, active: true, perms: [] }); return { ok: true }; },
+    async staff({ action, name, email, role: r }) { if (action === 'create') db.members.push({ id: id(), project_id: P, user_id: id(), role: r === 'viewer' ? 'viewer' : 'staff', display_name: name, email, active: true, perms: r === 'viewer' ? [] : ['income', 'goods'] }); return { ok: true }; },
     uploadInvoice: async (_, blob) => `data:${blob.type};base64,${await b64(blob)}`, invoiceUrl: async (p) => p, removeInvoice: async () => {},
   };
 }
