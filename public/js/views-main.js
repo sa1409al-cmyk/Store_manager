@@ -33,7 +33,9 @@ function mini(vals, kind) {
   }
   return `<svg class="mini" viewBox="0 0 ${W} ${H}" aria-hidden="true">${v.map((a, i) => { const hh = Math.max(5, Math.max(a, 0) / mx * (H - 4)); return `<rect class="${i === last ? 'on' : ''}" x="${(i * (bw + gap)).toFixed(1)}" y="${(H - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${(bw / 2).toFixed(1)}"/>`; }).join('')}</svg>`;
 }
-export const kpiCard = ({ title, ic, value, ch, since, note, vals, kind = 'bars', hero }) => h`<section class="card kc ${hero ? 'beige' : ''}"><div class="kh"><span class="ki">${icon(ic)}</span><h2>${title}</h2></div><div class="kb"><div><p class="kv">${value}</p><p class="tr">${ch == null ? note : h`<b>${ch >= 0 ? '▲' : '▼'} ${num(Math.abs(ch))}%</b> ${since}`}</p></div>${raw(mini(vals || [], kind))}</div></section>`;
+// مؤشر دائري: نسبة من 0 إلى 100 (السالب يظهر أحمر)
+const ring = (p) => { const v = Math.max(-100, Math.min(100, p)), C = 2 * Math.PI * 22; return `<svg class="ring ${v < 0 ? 'neg' : ''}" viewBox="0 0 56 56" role="img" aria-label="${Math.round(p)}%"><circle class="tk" cx="28" cy="28" r="22"/><circle class="vl" cx="28" cy="28" r="22" stroke-dasharray="${(Math.abs(v) / 100 * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 28 28)"/><text x="28" y="32" text-anchor="middle">${Math.round(p)}%</text></svg>`; };
+export const kpiCard = ({ title, ic, value, ch, since, note, vals, kind = 'bars', hero, gauge }) => h`<section class="card kc ${hero ? 'beige' : ''}"><div class="kh"><span class="ki">${icon(ic)}</span><h2>${title}</h2></div><div class="kb"><div><p class="kv">${value}</p><p class="tr">${ch == null ? note : h`<b class="${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '▲' : '▼'} ${num(Math.abs(ch))}%</b> ${since}`}</p></div>${raw(gauge != null ? ring(gauge) : mini(vals || [], kind))}</div></section>`;
 
 export async function home(ctx, el) {
   const { store, pid, project } = ctx, r = range(st.kind, 0), T = iso(), el_ = (parse(T) - parse(r.from)) / 864e5;
@@ -42,7 +44,7 @@ export async function home(ctx, el) {
   const [inc, exp, pin, dr, prods, mv, ords, pex] = await Promise.all([
     store.list('income', { project: pid, from: r.from, to: r.to }), store.list('expenses', { project: pid, from: r.from, to: r.to, eq: { status: 'approved' } }), store.list('income', { project: pid, from: pr.from, to: pTo }),
     store.list('expenses', { project: pid, eq: { status: 'draft' }, dateCol: 'created_at' }), store.list('products', { project: pid, eq: { active: true }, dateCol: 'created_at' }), store.list('stock_moves', { project: pid, from: r.from, to: r.to }), store.list('orders', { project: pid, dateCol: 'due_date', asc: true }), store.list('expenses', { project: pid, from: pr.from, to: pTo, eq: { status: 'approved' } })]);
-  const ti = sum(inc), te = sum(exp), tp = sum(pin), ch = tp ? Math.round((ti - tp) / tp * 100) : null, low = prods.filter((p) => +p.qty <= +p.min_qty).sort((a, b) => a.qty / (a.min_qty || 1) - b.qty / (b.min_qty || 1));
+  const ti = sum(inc), te = sum(exp), tp = sum(pin), ch = tp ? Math.round((ti - tp) / tp * 100) : null, low = prods.filter((p) => p.track !== false && +p.qty <= +p.min_qty).sort((a, b) => a.qty / (a.min_qty || 1) - b.qty / (b.min_qty || 1));
   const open = ords.filter((o) => !['delivered', 'cancelled'].includes(o.status)), pn = Object.fromEntries(prods.map((p) => [p.id, p.name])), top = group(mv.filter((m) => ['sale', 'return'].includes(m.type) && pn[m.product_id]), (m) => pn[m.product_id], (m) => -m.delta).filter((x) => x[1] > 0).slice(0, 5);
   const hr = new Date().getHours(), bs = buckets(r).filter((b) => b.key <= T), meth = group(inc, (x) => METHODS[x.method]).slice(0, 3), te0 = sum(pex);
   const si = series(bs, inc), se = series(bs, exp), cnt = bs.map((b) => inc.filter((x) => x.date.startsWith(b.key)).length), since = SINCE[st.kind], none = 'لا توجد فترة سابقة للمقارنة';
@@ -52,7 +54,7 @@ export async function home(ctx, el) {
     <div class="krow">
       ${kpiCard({ hero: 1, title: 'الدخل', ic: 'income', value: money(ti), ch, since, note: none, vals: si })}
       ${kpiCard({ title: 'الصرف', ic: 'expenses', value: money(te), ch: pct(te, te0), since, note: exp.length ? `الأعلى: ${group(exp, (x) => x.category)[0][0]}` : 'لا يوجد صرف معتمد بعد', vals: se })}
-      ${kpiCard({ title: 'صافي الربح', ic: 'reports', value: money(ti - te), ch: pct(ti - te, tp - te0), since, note: ti ? `${num(Math.round((ti - te) / ti * 100))}% من الدخل` : 'الدخل ناقص الصرف المعتمد', vals: si.map((a, i) => a - se[i]), kind: 'line' })}
+      ${kpiCard({ title: 'صافي الربح', ic: 'reports', value: money(ti - te), ch: pct(ti - te, tp - te0), since, note: ti ? `${num(Math.round((ti - te) / ti * 100))}% من الدخل` : 'الدخل ناقص الصرف المعتمد', gauge: ti ? (ti - te) / ti * 100 : null })}
       ${kpiCard({ title: 'متوسط العملية', ic: 'tag', value: money(inc.length ? ti / inc.length : 0), ch: pin.length && inc.length ? pct(ti / inc.length, tp / pin.length) : null, since, note: `${num(inc.length)} عملية`, vals: si.map((a, i) => cnt[i] ? a / cnt[i] : 0), kind: 'wave' })}
     </div>
     <div class="hm"><div class="kpi">
@@ -76,7 +78,7 @@ export async function reports(ctx, el) {
   const body = bs.map((b, i) => ({ ...b, i: si[i], e: se[i] })).filter((b) => b.i || b.e);
   const period = table([{ t: rp.kind === 'year' ? 'الشهر' : 'اليوم', f: (b) => b.label }, { t: 'الدخل', n: 1, f: (b) => money(b.i) }, { t: 'الصرف', n: 1, f: (b) => money(b.e) }, { t: 'الصافي', n: 1, f: (b) => h`<b>${money(b.i - b.e)}</b>` }], body, 'لا توجد بيانات في هذه الفترة.');
   el.innerHTML = h`<header class="ph"><h1>التقارير</h1><div class="row"><button class="btn beige" data-do="xlsx">${icon('down')} ملف Excel</button><button class="btn line" data-do="print">${icon('print')} طباعة أو PDF</button></div></header>
-    ${rangeBar(r)}<div class="krow k3w">${kpiCard({ hero: 1, title: 'الدخل', ic: 'income', value: money(ti), note: `${num(inc.length)} عملية`, vals: si.slice(0, upto) })}${kpiCard({ title: 'الصرف', ic: 'expenses', value: money(te), note: `منه ضريبة ${num(sum(exp, (x) => x.vat))}`, vals: se.slice(0, upto) })}${kpiCard({ title: 'صافي الربح', ic: 'reports', value: money(ti - te), note: ti ? `${num(Math.round((ti - te) / ti * 100))}% من الدخل` : 'الدخل ناقص الصرف المعتمد', vals: si.map((a, i) => a - se[i]).slice(0, upto), kind: 'line' })}</div>
+    ${rangeBar(r)}<div class="krow k3w">${kpiCard({ hero: 1, title: 'الدخل', ic: 'income', value: money(ti), note: `${num(inc.length)} عملية`, vals: si.slice(0, upto) })}${kpiCard({ title: 'الصرف', ic: 'expenses', value: money(te), note: `منه ضريبة ${num(sum(exp, (x) => x.vat))}`, vals: se.slice(0, upto) })}${kpiCard({ title: 'صافي الربح', ic: 'reports', value: money(ti - te), note: ti ? `${num(Math.round((ti - te) / ti * 100))}% من الدخل` : 'الدخل ناقص الصرف المعتمد', gauge: ti ? (ti - te) / ti * 100 : null })}</div>
     <section class="card leaf"><div class="hd"><h2>${title}</h2>${legend}</div><div class="chart" id="ch"></div></section>
     <div class="g2"><section class="card leaf"><h2>الدخل حسب التصنيف</h2>${gi.length ? bars(gi, ti) : h`<p>لا يوجد دخل</p>`}</section><section class="card leaf"><h2>الصرف حسب التصنيف</h2>${ge.length ? bars(ge, te) : h`<p>لا يوجد صرف</p>`}</section></div>
     <section class="card deep"><h2>${rp.kind === 'year' ? 'ملخص الأشهر' : 'ملخص الأيام'}</h2>${period}</section>`.s;
