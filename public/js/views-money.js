@@ -14,13 +14,13 @@ const incomeForm = (ctx, r = {}) => h`<div class="fg">${field('المبلغ', 'a
 const pos = (v) => { const n = +v.amount; if (!(n > 0)) throw new Error('أدخل مبلغاً أكبر من صفر'); return { ...v, amount: n }; };
 
 export async function income(ctx, el) {
-  const { store, pid } = ctx, s = st.inc, r = range(s.kind, s.off), all = ctx.can('income_all') || ctx.can('reports'), edit = ctx.can('income_edit');
+  const { store, pid } = ctx, s = st.inc, r = range(s.kind, s.off), all = ctx.can('income_all') || ctx.can('reports'), edit = ctx.can('income_edit'), add = ctx.can('income');
   const [rows, mem] = await Promise.all([store.list('income', { project: pid, from: r.from, to: r.to }), all ? store.memberNames(pid) : []]);
   const names = Object.fromEntries(mem.map((m) => [m.user_id, m.display_name])), total = sum(rows);
-  el.innerHTML = h`<header class="ph"><h1>الدخل</h1><button class="btn beige" data-do="add">${icon('plus')} إدخال يدوي</button></header>
-  <section class="card purple smart">${shape('flower')}<h2>${icon('spark')} تسجيل تلقائي</h2><p>اكتب ما بعته بكلامك، أو صوّر دفتر المبيعات أو ورقة الشبكة. تراجع النتيجة قبل حفظها.</p>
+  el.innerHTML = h`<header class="ph"><h1>الدخل</h1>${add && h`<button class="btn beige" data-do="add">${icon('plus')} إدخال يدوي</button>`}</header>
+  ${add && h`<section class="card purple smart">${shape('flower')}<h2>${icon('spark')} تسجيل تلقائي</h2><p>اكتب ما بعته بكلامك، أو صوّر دفتر المبيعات أو ورقة الشبكة. تراجع النتيجة قبل حفظها.</p>
     <form id="smart"><textarea id="smart-text" rows="2" aria-label="وصف المبيعات" placeholder="مثال: بعت اليوم ٣ باقات بـ ٤٥٠ شبكة وشمعة ٦٥ كاش"></textarea>
-    <div class="row"><label class="btn line file">${icon('camera')} <span>أرفق صورة</span><input type="file" id="smart-file" accept="image/*"></label><button class="btn ink" type="submit">${icon('spark')} اقرأ وسجّل</button></div></form></section>
+    <div class="row"><label class="btn line file">${icon('camera')} <span>أرفق صورة</span><input type="file" id="smart-file" accept="image/*"></label><button class="btn ink" type="submit">${icon('spark')} اقرأ وسجّل</button></div></form></section>`}
   ${rangeBar(r)}
   <div class="g3"><section class="card beige">${shape('tulip')}<h2>إجمالي الدخل</h2><p class="big">${money(total)}</p><p>${num(rows.length)} عملية${!all && ' سجلتها أنت'}</p></section>
   <section class="card leaf"><h2>حسب طريقة الدفع</h2>${rows.length ? bars(group(rows, (x) => METHODS[x.method]), total) : h`<p>لا يوجد دخل في هذه الفترة</p>`}</section>
@@ -31,8 +31,8 @@ export async function income(ctx, el) {
     { t: 'المصدر', f: (x) => h`<span class="tag">${SRC[x.source]}</span>${x.pending && h` <span class="tag pend">على الجهاز</span>`}` }, ...(all ? [{ t: 'سجّلها', f: (x) => names[x.created_by] || '—' }] : []), { t: 'المبلغ', n: 1, f: (x) => h`<b>${money(x.amount)}</b>` },
     ...(edit ? [{ t: '', cls: 'acts', f: (x) => h`<button class="ib" data-do="edit" data-id="${x.id}" aria-label="تعديل">${icon('edit')}</button><button class="ib" data-do="del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button>` }] : [])], f.slice(0, ctx.limit), s.q ? 'لا توجد نتيجة مطابقة للبحث.' : 'لا توجد عمليات في هذه الفترة. سجّل أول عملية من الأعلى.')}${ctx.more(f)}`, sum);
 
-  const fi = $('#smart-file', el); fi.onchange = () => { $('.file span', el).textContent = fi.files[0]?.name || 'أرفق صورة'; };
-  $('#smart', el).onsubmit = async (e) => {
+  const fi = $('#smart-file', el); if (fi) fi.onchange = () => { $('.file span', el).textContent = fi.files[0]?.name || 'أرفق صورة'; };
+  if (add) $('#smart', el).onsubmit = async (e) => {
     e.preventDefault(); const text = $('#smart-text', el).value.trim(), f = fi.files[0]; if (!text && !f) { toast('اكتب ما بعته أو أرفق صورة', 1); return; }
     const b = $('#smart [type=submit]', el); b.disabled = true; b.classList.add('busy');
     try { const out = await store.ai({ project: pid, kind: 'income', text, file: f ? await shrink(f) : null, today: iso() }); await review(ctx, out); }
