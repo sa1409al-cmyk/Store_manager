@@ -1,0 +1,156 @@
+// العمل بلا إنترنت: يحفظ آخر بيانات وصلت، ويضع البيع والدخل والصرف والاستلام في طابور على الجهاز
+// ويرفعه بالترتيب عند عودة الاتصال. كل عملية تحمل معرّفاً من الجهاز فلا تتكرر إذا أُرسلت مرتين.
+import { h, icon, modal, toast, money, num, iso } from './ui.js';
+
+const NEED_NET = 'هذه العملية تحتاج اتصالاً بالإنترنت';
+const isNet = (e) => !navigator.onLine || /fetch|network|load failed|timed? ?out|ERR_INTERNET|AuthRetryable/i.test(`${e?.name} ${e?.message} ${e}`);
+const dup = (e) => e?.code === '23505' || /duplicate key/i.test(e?.message || '');
+const ls = {
+  get: (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => {
+    for (let i = 0; i < 2; i++) {
+      try { localStorage.setItem(k, JSON.stringify(v)); return; } catch {   // امتلأت الذاكرة: امسح أقدم البيانات المحفوظة للعرض فقط
+        Object.keys(localStorage).filter((x) => x.startsWith('oc:')).slice(0, 20).forEach((x) => localStorage.removeItem(x));
+      }
+    }
+  },
+};
+
+export function withOffline(store) {
+  let uid = ls.get('ou')?.id || 'anon', busy = false, onSynced = () => {};
+  const QK = () => `oq:${uid}`, queue = () => ls.get(QK(), []), save = (q) => { ls.set(QK(), q); paint(); };
+  const ck = (...a) => `oc:${uid}:${JSON.stringify(a)}`;
+  const push = (item) => { save([...queue(), { ...item, qid: crypto.randomUUID(), at: new Date().toISOString() }]); };
+  const prodsOf = (project) => ls.get(`op:${uid}:${project}`, []);
+
+  // ---------- قراءة: من الشبكة إن أمكن، وإلا آخر نسخة محفوظة، ثم تُضاف العمليات التي لم تُرفع ----------
+  const cached = async (key, run) => {
+    if (navigator.onLine) { try { const r = await run(); ls.set(key, r); return r; } catch (e) { if (!isNet(e)) throw e; } }
+    const c = ls.get(key); if (c == null) throw new Error('لا توجد بيانات محفوظة على هذا الجهاز لهذه الصفحة بعد. افتحها مرة وأنت متصل');
+    return c;
+  };
+  function pendingRows(t, o) {
+    const q = queue().filter((x) => !x.err || true), rows = [];
+    for (const x of q) {
+      if (x.kind === 'insert' && x.t === t) rows.push(...x.rows.map((r) => ({ ...r, created_by: uid, created_at: x.at, pending: 1 })));
+      if (x.kind === 'sell' && t === 'income') rows.push({ id: x.args.p_id, project_id: x.args.p_project, date: x.args.p_date, amount: x.total, method: x.args.p_method, category: 'بيع مباشر', description: x.desc, source: 'sale', created_by: uid, created_at: x.at, pending: 1 });
+      if (t === 'stock_moves' && x.kind === 'sell') rows.push(...x.args.p_items.map((i) => ({ id: `${x.qid}${i.id}`, project_id: x.args.p_project, product_id: i.id, type: 'sale', delta: -i.qty, date: x.args.p_date, created_at: x.at, pending: 1 })));
+      if (t === 'stock_moves' && x.kind === 'move') rows.push({ id: x.args.p_id, project_id: x.project, product_id: x.args.p_product, type: x.args.p_type, delta: x.args.p_type === 'waste' ? -x.args.p_qty : x.args.p_qty, note: x.args.p_note, date: x.args.p_date, created_at: x.at, pending: 1 });
+    }
+    const { project, from, to, dateCol = 'date', eq = {} } = o;
+    return rows.filter((r) => r.project_id === project && (!from || r[dateCol] >= from) && (!to || r[dateCol] <= to) && Object.entries(eq).every(([k, v]) => r[k] === v));
+  }
+  function adjustQty(list, project) {
+    const d = {};
+    for (const x of queue()) {
+      if (x.kind === 'sell' && x.args.p_project === project) x.args.p_items.forEach((i) => { d[i.id] = (d[i.id] || 0) - i.qty; });
+      if (x.kind === 'move' && x.project === project) d[x.args.p_product] = (d[x.args.p_product] || 0) + (x.args.p_type === 'waste' ? -x.args.p_qty : x.args.p_qty);
+    }
+    return list.map((p) => (d[p.id] && p.track !== false ? { ...p, qty: +p.qty + d[p.id] } : p));
+  }
+
+  // ---------- كتابة: تُرسل مباشرة، وإذا انقطع الاتصال تُحفظ في الطابور ----------
+  const later = () => setTimeout(() => toast('حُفظت على الجهاز، وتُرفع تلقائياً عند عودة الإنترنت'), 450);
+  async function tryOrQueue(send, item) {
+    if (navigator.onLine) { try { return await send(); } catch (e) { if (!isNet(e)) throw e; } }
+    push(item); later(); return null;
+  }
+  const online = (fn) => async (...a) => { if (!navigator.onLine) throw new Error(NEED_NET); try { return await fn(...a); } catch (e) { if (isNet(e)) throw new Error(NEED_NET); throw e; } };
+
+  async function sendItem(x) {
+    if (x.kind === 'insert') await store.insert(x.t, x.rows);
+    else if (x.kind === 'sell') await store.rpc('sell', x.args);
+    else if (x.kind === 'move') await store.rpc('add_move', x.args);
+  }
+  async function flush(manual) {
+    if (busy || !navigator.onLine) return; const start = queue(); if (!start.length) return;
+    busy = true; paint(); let sent = 0;
+    try {
+      await store.session();                          // يجدّد جلسة الدخول قبل الرفع
+      for (const x of queue()) {
+        if (x.err && !manual) continue;
+        try { await sendItem(x); sent++; save(queue().filter((y) => y.qid !== x.qid)); }
+        catch (e) {
+          if (dup(e)) { sent++; save(queue().filter((y) => y.qid !== x.qid)); continue; }
+          if (isNet(e)) break;
+          save(queue().map((y) => (y.qid === x.qid ? { ...y, err: e.message || String(e) } : y)));
+        }
+      }
+    } finally { busy = false; paint(); }
+    if (sent) { toast(`رُفعت ${num(sent)} عمليات حُفظت بلا إنترنت`); onSynced(); }
+  }
+
+  // ---------- مؤشر الحالة ----------
+  let pill;
+  function paint() {
+    if (!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.className = 'net'; pill.onclick = review; document.body.append(pill); }
+    const q = queue(), bad = q.filter((x) => x.err).length, off = !navigator.onLine;
+    pill.hidden = !off && !q.length; pill.classList.toggle('bad', !!bad); pill.classList.toggle('off', off);
+    pill.innerHTML = h`${icon(off ? 'x' : bad ? 'x' : 'spark')}<span>${off ? 'بلا إنترنت' : busy ? 'يُرفع الآن' : bad ? `تعذّر رفع ${num(bad)}` : 'بانتظار الرفع'}${q.length ? ` · ${num(q.length)}` : ''}</span>`.s;
+  }
+  const label = (x) => x.kind === 'sell' ? `بيع: ${x.desc} — ${money(x.total)}` : x.kind === 'move' ? `${x.args.p_type === 'purchase' ? 'استلام' : 'تالف'}: ${x.name || ''} × ${num(x.args.p_qty)}` : `${x.t === 'income' ? 'دخل' : 'صرف'}: ${x.rows.map((r) => `${r.description || r.vendor || r.category || ''} ${money(r.amount)}`).join('، ')}`;
+  async function review() {
+    const q = queue();
+    await modal({ title: 'العمليات المحفوظة على الجهاز', ok: navigator.onLine && q.length ? 'ارفع الآن' : '', cancel: 'إغلاق',
+      body: h`<p class="hint">${navigator.onLine ? 'تُرفع تلقائياً. العملية التي رفضها الخادم تبقى هنا مع السبب حتى تعيد المحاولة أو تحذفها.' : 'أنت بلا إنترنت. تُرفع هذه العمليات تلقائياً عند عودة الاتصال.'}</p>
+        ${q.length ? h`<ul class="rows oq">${q.map((x) => h`<li><span>${label(x)}<small>${new Date(x.at).toLocaleString()}${x.err ? h` — <b class="down">${x.err}</b>` : ''}</small></span><button type="button" class="ib" data-oq="${x.qid}" aria-label="حذف">${icon('trash')}</button></li>`)}</ul>` : h`<p>لا توجد عمليات بانتظار الرفع.</p>`}`,
+      setup: (d) => d.addEventListener('click', (e) => { const b = e.target.closest('[data-oq]'); if (!b) return; save(queue().filter((y) => y.qid !== b.dataset.oq)); b.closest('li').remove(); onSynced(); }),
+      submit: () => flush(true) });
+  }
+  addEventListener('online', () => { paint(); flush(); }); addEventListener('offline', paint);
+  setInterval(() => flush(), 30000);
+
+  return {
+    ...store,
+    onSynced: (cb) => { onSynced = cb; paint(); setTimeout(() => flush(), 1500); },
+    async session() {
+      try {
+        const u = await store.session();
+        if (u) { uid = u.id; ls.set('ou', { id: u.id, email: u.email }); return u; }
+        if (!navigator.onLine && ls.get('ou')) return ls.get('ou');
+        return null;
+      } catch (e) { if (isNet(e) && ls.get('ou')) return ls.get('ou'); throw e; }
+    },
+    signOut: async () => { try { localStorage.removeItem('ou'); } catch { /* */ } return store.signOut(); },
+    me: (user) => cached(ck('me'), () => store.me(user)),
+    async list(t, o) {
+      let rows = await cached(ck('list', t, o), () => store.list(t, o));
+      if (t === 'products') { ls.set(`op:${uid}:${o.project}`, rows.map(({ id, name, price, track }) => ({ id, name, price, track }))); rows = adjustQty(rows, o.project); }
+      const p = pendingRows(t, o); return p.length ? [...p, ...rows.filter((r) => !p.some((x) => x.id === r.id))] : rows;
+    },
+    memberNames: (p) => cached(ck('names', p), () => store.memberNames(p)),
+    async insert(t, rows) {
+      if (!['income', 'expenses'].includes(t)) return online(store.insert)(t, rows);
+      const list = (Array.isArray(rows) ? rows : [rows]).map((r) => ({ id: crypto.randomUUID(), ...r, date: r.date || iso() }));
+      const r = await tryOrQueue(() => store.insert(t, list), { kind: 'insert', t, rows: list });
+      return r || list;
+    },
+    async update(t, id, patch) {
+      const q = queue(), x = q.find((y) => y.kind === 'insert' && y.t === t && y.rows.some((r) => r.id === id));
+      if (x) { save(q.map((y) => (y === x ? { ...y, err: null, rows: y.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) } : y))); return; }
+      return online(store.update)(t, id, patch);
+    },
+    async remove(t, id) {
+      const q = queue(), x = q.find((y) => (y.kind === 'insert' && y.t === t && y.rows.some((r) => r.id === id)) || (y.kind === 'sell' && t === 'income' && y.args.p_id === id));
+      if (x) { save(x.kind === 'insert' && x.rows.length > 1 ? q.map((y) => (y === x ? { ...y, rows: y.rows.filter((r) => r.id !== id) } : y)) : q.filter((y) => y !== x)); return; }
+      return online(store.remove)(t, id);
+    },
+    async rpc(fn, args) {
+      if (fn === 'sell') {
+        const a = { ...args, p_id: crypto.randomUUID() }, pr = prodsOf(a.p_project), find = (id) => pr.find((p) => p.id === id) || { name: '', price: 0 };
+        const total = a.p_items.reduce((s, i) => s + i.qty * find(i.id).price, 0) - (a.p_discount || 0);
+        return (await tryOrQueue(() => store.rpc(fn, a), { kind: 'sell', args: a, total, desc: a.p_items.map((i) => `${num(i.qty)} × ${find(i.id).name}`).join('، ') })) ?? a.p_id;
+      }
+      if (fn === 'add_move' && args.p_type !== 'adjust') {
+        const a = { ...args, p_id: crypto.randomUUID() }, p = Object.keys(localStorage).filter((k) => k.startsWith(`op:${uid}:`)).map((k) => [k.split(':')[2], ls.get(k, []).find((x) => x.id === a.p_product)]).find(([, v]) => v);
+        if (!p) return online(store.rpc)(fn, a);
+        return tryOrQueue(() => store.rpc(fn, a), { kind: 'move', args: a, project: p[0], name: p[1].name });
+      }
+      if (['reserved_stock', 'member_names', 'is_platform_admin', 'admin_projects'].includes(fn)) return cached(ck('rpc', fn, args), () => store.rpc(fn, args));
+      return online(store.rpc)(fn, args);
+    },
+    setCost: online(store.setCost), ai: online(store.ai), staff: online(store.staff),
+    uploadInvoice: online(store.uploadInvoice), invoiceUrl: online(store.invoiceUrl),
+    pendingCount: () => queue().length,
+  };
+}
