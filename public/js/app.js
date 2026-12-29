@@ -3,6 +3,7 @@ import { $, $$, h, raw, icon, shape, modal, toast, errText, field, setCurrency, 
 import { applyLang, setLang, getLang, applyTheme, setTheme, isDark, tr } from './i18n.js';
 import { demoStore } from './store-demo.js';
 import { supabaseStore } from './store-supabase.js';
+import { withOffline } from './offline.js';
 import { home, reports, settings, admin } from './views-main.js';
 import { income, expenses } from './views-money.js';
 import { goods, leaveGoods } from './views-goods.js';
@@ -28,10 +29,11 @@ async function boot() {
   const demo = $('meta[name=store-mode]')?.content === 'demo' || new URLSearchParams(location.search).has('demo');
   if (demo) store = demoStore();
   else {
-    let cfg; try { cfg = await (await fetch('/api/config')).json(); } catch { cfg = {}; }
+    let cfg; try { cfg = await (await fetch('/api/config')).json(); localStorage.setItem('cfg', JSON.stringify(cfg)); } catch { try { cfg = JSON.parse(localStorage.getItem('cfg')) || {}; } catch { cfg = {}; } }
     if (!cfg.url || !cfg.key) { gate(h`<h1>بقي ربط قاعدة البيانات</h1><p>أضف SUPABASE_URL و SUPABASE_ANON_KEY في إعدادات Vercel ثم أعد النشر. الخطوات في ملف README.</p><a class="btn beige" href="?demo">افتح النسخة التجريبية</a>`); return; }
     if (!window.supabase) { gate(h`<h1>تعذر تحميل الصفحة كاملة</h1><p>تحقق من الإنترنت ثم أعد المحاولة.</p><button class="btn beige" id="re">إعادة المحاولة</button>`); $('#re').onclick = () => location.reload(); return; }
-    store = await supabaseStore(cfg);
+    store = withOffline(await supabaseStore(cfg)); store.onSynced(() => rerender());
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     store.onRecovery(() => modal({ title: 'كلمة مرور جديدة', body: field('كلمة المرور', 'p', { type: 'password', req: 1, attr: 'minlength="8" autocomplete="new-password"' }), submit: (v) => store.setPassword(v.p).then(() => true) }).then((ok) => ok && toast('تغيّرت كلمة المرور')));
   }
   await enter();
