@@ -21,8 +21,8 @@ document.addEventListener('click', (e) => {
 let rerender = () => {};
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => rerender()); let store, me, project, user, limit = 60, seq = 0, acts = {};
 const mem = { get: () => { try { return localStorage.getItem('project'); } catch { return null; } }, set: (v) => { try { localStorage.setItem('project', v); } catch { /* غير متاح */ } } };
-const can = (p) => project?.role === 'manager' || (project?.role === 'viewer' ? p === 'reports' : !!project?.perms?.includes(p));
-const allowed = () => project?.role === 'viewer' ? ['home', 'reports'] : project ? [can('reports') && 'home', 'income', (can('expenses_view') || can('expenses_edit')) && 'expenses', 'goods', can('orders') && 'orders', can('reports') && 'reports', project.role === 'manager' && 'team'].filter(Boolean) : [];
+const can = (p) => { const s = project?.perms || []; return project?.role === 'manager' || (project?.role === 'viewer' ? p === 'reports' : s.includes(p) || (p === 'income' && s.includes('income_edit')) || (p === 'goods' && s.includes('goods_manage'))); };
+const allowed = () => project?.role === 'viewer' ? ['home', 'reports'] : project ? [can('reports') && 'home', (can('income') || can('income_all')) && 'income', (can('expenses_view') || can('expenses_edit')) && 'expenses', can('goods') && 'goods', can('orders') && 'orders', can('reports') && 'reports', project.role === 'manager' && 'team'].filter(Boolean) : [];
 
 async function boot() {
   app.innerHTML = '<p class="wait" role="status">جارٍ التحميل…</p>';
@@ -88,7 +88,7 @@ function shell() {
 }
 async function go(same) {
   const view = $('#view'); if (!view) return;
-  const nav = $$('.side [data-k]'), k = nav.some((a) => a.dataset.k === location.hash.slice(1)) ? location.hash.slice(1) : nav[0]?.dataset.k, my = ++seq; if (!k) return;
+  const nav = $$('.side [data-k]'), k = nav.some((a) => a.dataset.k === location.hash.slice(1)) ? location.hash.slice(1) : nav[0]?.dataset.k, my = ++seq; if (!k) { $('#view').innerHTML = h`<section class="card leaf"><h2>لا توجد صفحات متاحة لك بعد</h2><p>اطلب من مدير المتجر أن يعطيك صلاحية من «الموظفون والإعدادات».</p></section>`.s; return; }
   if (!same) { limit = 60; leaveGoods(); }
   nav.forEach((a) => { if (a.dataset.k === k) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); nav.find((a) => a.dataset.k === k).scrollIntoView({ block: 'nearest', inline: 'center' });
   document.title = `${tr(V[k][0])} | ${project?.name || tr('إدارة المشاريع')}`; view.classList.add('loading');
