@@ -15,7 +15,7 @@ export function demoStore() {
     products: [['R1001', 'ورد جوري أحمر', 'ورد طبيعي', 'حبة', 8, 3.5, 140, 60], ['R1002', 'ورد جوري أبيض', 'ورد طبيعي', 'حبة', 8, 3.5, 46, 60], ['T1001', 'توليب بنفسجي', 'ورد طبيعي', 'حبة', 10, 5, 90, 40],
       ['L1001', 'ليليوم', 'ورد طبيعي', 'حبة', 15, 8, 12, 25], ['B2001', 'باقة باتشولي', 'باقات', 'باقة', 220, 95, 14, 5], ['B2002', 'باقة العيد', 'باقات', 'باقة', 180, 80, 22, 10],
       ['G3001', 'صندوق هدايا مخمل', 'هدايا', 'قطعة', 85, 38, 31, 12], ['G3002', 'شمعة باتشولي', 'هدايا', 'قطعة', 65, 27, 4, 10], ['V4001', 'فازة زجاج', 'مستلزمات', 'قطعة', 45, 18, 19, 8], ['W4002', 'ورق تغليف كوري', 'مستلزمات', 'رول', 30, 12, 26, 10]]
-      .map(([code, name, category, unit, price, cost, qty, min_qty]) => ({ id: id(), project_id: P, code, name, category, unit, price, cost, qty, min_qty, active: true })),
+      .map(([code, name, category, unit, price, cost, qty, min_qty]) => ({ id: id(), project_id: P, code, name, category, unit, price, cost, qty, min_qty, track: category !== 'باقات', active: true })),
     income: [], expenses: [], stock_moves: [], orders: [],
     requests: [{ id: 'r1', name: 'مشتل الندى', owner_name: 'صاحب الطلب', owner_email: 'nada@example.com', phone: '0500000001', status: 'pending', created_at: now(T), staff_count: 0 },
       { id: P, name: 'Patchuoli', owner_name: 'المدير', owner_email: 'manager@example.com', phone: '', status: 'approved', created_at: now(addDays(T, -120)), staff_count: 2 },
@@ -49,17 +49,17 @@ export function demoStore() {
   const mgr = () => need('_manager');
   const NEED = { income: 'income_edit', expenses: 'expenses_edit', products: 'goods_manage', product_costs: 'goods_manage' };
   const prod = (pid) => db.products.find((p) => p.id === pid && p.active);
-  const take = (p, q) => { if (p.qty < q) throw new Error(`الكمية غير كافية من «${p.name}» — المتوفر ${p.qty}`); };
+  const take = (p, q) => { if (p.track !== false && p.qty < q) throw new Error(`الكمية غير كافية من «${p.name}» — المتوفر ${p.qty}`); };
   const ord = (oid) => db.orders.find((x) => x.id === oid);
   const rpcs = {
     sell({ p_items, p_method, p_discount, p_date }) {
       const c = p_items.map((x) => ({ p: prod(x.id), q: +x.qty })); c.forEach(({ p, q }) => take(p, q));
       const total = sum(c, (x) => x.q * x.p.price) - (p_discount || 0); if (total <= 0) throw new Error('إجمالي البيع يجب أن يكون أكبر من صفر');
       const iid = id(); db.income.push({ id: iid, project_id: P, date: p_date, amount: total, method: p_method, category: 'بيع مباشر', description: c.map((x) => `${x.q} × ${x.p.name}`).join('، ') + (p_discount ? ` (خصم ${p_discount})` : ''), source: 'sale', created_by: who[role], created_at: new Date().toISOString() });
-      c.forEach(({ p, q }) => { p.qty -= q; move(p, 'sale', -q, { income_id: iid, date: p_date }); }); return iid;
+      c.forEach(({ p, q }) => { if (p.track !== false) p.qty -= q; move(p, 'sale', -q, { income_id: iid, date: p_date }); }); return iid;
     },
     add_move({ p_product, p_type, p_qty, p_note, p_date }) {
-      const p = prod(p_product); let d = p_type === 'adjust' ? p_qty - p.qty : p_type === 'purchase' ? p_qty : -p_qty; if (p_type === 'adjust') need('goods_manage'); else if (!(p_qty > 0)) throw new Error('أدخل كمية أكبر من صفر');
+      const p = prod(p_product); if (p.track === false) throw new Error('هذا المنتج بلا مخزون، يُباع مباشرة'); let d = p_type === 'adjust' ? p_qty - p.qty : p_type === 'purchase' ? p_qty : -p_qty; if (p_type === 'adjust') need('goods_manage'); else if (!(p_qty > 0)) throw new Error('أدخل كمية أكبر من صفر');
       if (!d) return; if (d < 0) take(p, -d); p.qty += d; move(p, p_type, d, { note: p_note || '', date: p_date || T });
     },
     reserved_stock() { const m = {}; db.orders.filter((o) => ['new', 'preparing', 'ready'].includes(o.status)).forEach((o) => o.items.forEach((i) => { if (i.product_id) m[i.product_id] = (m[i.product_id] || 0) + +i.qty; })); return Object.entries(m).map(([product_id, qty]) => ({ product_id, qty })); },
@@ -74,7 +74,7 @@ export function demoStore() {
     },
     set_order_status({ p_order, p_status }) {
       const o = ord(p_order);
-      if (p_status === 'delivered') { const it = o.items.filter((i) => i.product_id); it.forEach((i) => take(prod(i.product_id), i.qty)); it.forEach((i) => { const p = prod(i.product_id); p.qty -= i.qty; move(p, 'sale', -i.qty, { note: `طلب #${o.no}`, order_id: o.id }); }); }
+      if (p_status === 'delivered') { const it = o.items.filter((i) => i.product_id); it.forEach((i) => take(prod(i.product_id), i.qty)); it.forEach((i) => { const p = prod(i.product_id); if (p.track !== false) p.qty -= i.qty; move(p, 'sale', -i.qty, { note: `طلب #${o.no}`, order_id: o.id }); }); }
       o.status = p_status;
     },
     member_names: () => db.members.map(({ user_id, display_name }) => ({ user_id, display_name })),
@@ -96,12 +96,12 @@ export function demoStore() {
       ro();
       return (Array.isArray(rows) ? rows : [rows]).map((x) => {
         if (t === 'products' && db.products.some((p) => p.active && p.code === x.code)) throw new Error('products_code_once');
-        const r = { id: id(), created_by: who[role], created_at: new Date().toISOString(), ...(t === 'products' ? { qty: 0, cost: 0, active: true } : {}), ...(t === 'expenses' ? { status: 'approved' } : {}), ...x }; db[t].push(r); return structuredClone(r);
+        const r = { id: id(), created_by: who[role], created_at: new Date().toISOString(), ...(t === 'products' ? { qty: 0, cost: 0, track: true, active: true } : {}), ...(t === 'expenses' ? { status: 'approved' } : {}), ...x }; db[t].push(r); return structuredClone(r);
       });
     },
     async update(t, i, patch) { need(NEED[t] || '_manager'); Object.assign(db[t].find((x) => x.id === i), patch); },
     async remove(t, i) {
-      need(NEED[t] || '_manager'); if (t === 'income') db.stock_moves.filter((m) => m.income_id === i && m.type === 'sale').forEach((m) => { const p = db.products.find((x) => x.id === m.product_id); p.qty -= m.delta; move(p, 'return', -m.delta, { note: 'إلغاء بيع' }); });
+      need(NEED[t] || '_manager'); if (t === 'income') db.stock_moves.filter((m) => m.income_id === i && m.type === 'sale').forEach((m) => { const p = db.products.find((x) => x.id === m.product_id); if (p.track !== false) p.qty -= m.delta; move(p, 'return', -m.delta, { note: 'إلغاء بيع' }); });
       db[t] = db[t].filter((x) => x.id !== i);
     },
     async setCost(_, pid, cost) { ro(); prod(pid).cost = cost; },
