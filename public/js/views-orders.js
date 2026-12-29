@@ -1,5 +1,5 @@
 // طلبات المواسم: حجز الكميات، الدفعات، والتسليم
-import { $, $$, h, raw, icon, shape, num, money, sum, group, METHODS, SEASONS, seasonOf, iso, dLong, hijri, modal, confirmBox, toast, errText, field, table, seg, digits } from './ui.js';
+import { $, $$, h, raw, icon, shape, num, money, sum, group, METHODS, SEASONS, seasonOf, iso, dLong, dShort, hijri, modal, confirmBox, toast, errText, field, table, seg, digits } from './ui.js';
 
 export const STATUS = { new: 'جديد', preparing: 'قيد التجهيز', ready: 'جاهز', delivered: 'تم التسليم', cancelled: 'ملغي' };
 const NEXT = { new: ['preparing', 'ابدأ التجهيز'], preparing: ['ready', 'صار جاهزاً'], ready: ['delivered', 'تسليم'] };
@@ -12,18 +12,33 @@ export async function orders(ctx, el) {
   const paid = Object.fromEntries(group(pays, (x) => x.order_id)), isOpen = (o) => !['delivered', 'cancelled'].includes(o.status), pool = all.filter((o) => isOpen(o) === st.open), cnt = group(pool, (o) => o.season, () => 1);
   if (st.season && !cnt.some(([k]) => k === st.season)) st.season = '';
   const list = pool.filter((o) => !st.season || o.season === st.season); if (!st.open) list.reverse();
-  const days = [...new Set(list.map((o) => o.due_date))], stock = Object.fromEntries(prods.map((p) => [p.id, +p.qty]));
-  const need = {}; list.filter(isOpen).forEach((o) => o.items.forEach((i) => { const k = i.product_id || i.name; (need[k] ||= { name: i.name, qty: 0, has: i.product_id ? stock[i.product_id] ?? 0 : null }).qty += +i.qty; }));
+  const stock = Object.fromEntries(prods.map((p) => [p.id, p.track === false ? Infinity : +p.qty]));
   const left = (o) => Math.max(0, Math.round((o.total - (paid[o.id] || 0)) * 100) / 100), find = (id) => all.find((o) => o.id === id);
+  const inSeason = all.filter((o) => !st.season || o.season === st.season);
+  const T0 = iso(), late = (o) => isOpen(o) && o.due_date < T0, pct = (o) => (o.total > 0 ? Math.min(100, Math.round(((paid[o.id] || 0) / o.total) * 100)) : 0);
+  const short = (o) => { const s = o.items.slice(0, 2).map((i) => `${num(i.qty)} × ${i.name}`).join('، '); return o.items.length > 2 ? `${s} +${num(o.items.length - 2)}` : s; };
+  const miss = (o) => isOpen(o) && o.items.some((i) => i.product_id && (stock[i.product_id] ?? 0) < +i.qty);
+  const oc = (o) => h`<article class="oc${o.status === 'ready' ? ' hot' : ''}">
+      <div class="tg"><span class="tag">${o.season}</span><span class="tag">${o.fulfil === 'delivery' ? 'توصيل' : 'استلام'}</span>${late(o) && h`<span class="tag late">متأخر</span>`}${miss(o) && h`<span class="tag late">ينقص مخزون</span>`}</div>
+      <h3><button type="button" data-do="view" data-id="${o.id}">${o.customer}</button></h3>
+      <p>${short(o)}</p>
+      ${o.status !== 'cancelled' && h`<div class="pg"><span>المدفوع</span><b>${num(pct(o))}%</b><div class="bar" role="progressbar" aria-valuenow="${pct(o)}" aria-valuemin="0" aria-valuemax="100" aria-label="المدفوع"><i style="width:${pct(o)}%"></i></div></div>`}
+      <div class="ft"><span class="${late(o) ? 'late' : ''}">${icon('cal')}${dShort(o.due_date)}${o.due_time && h` <bdi dir="ltr">${o.due_time}</bdi>`}</span><span>${left(o) > 0 && o.status !== 'cancelled' ? h`متبقي <b>${num(left(o))}</b>` : h`طلب <b>${num(o.no)}</b>`}</span></div>
+    </article>`;
+  const details = (o) => { let act = ''; return modal({ title: `طلب ${num(o.no)}`, ok: '', cancel: 'إغلاق', wide: true,
+    body: h`<div class="od"><div class="hd"><h3>${o.customer}</h3><span class="tag">${STATUS[o.status]}</span></div>
+      <p class="meta"><span>${dLong(o.due_date)}</span><small>${hijri(o.due_date)}</small>${o.due_time && h`<bdi dir="ltr">${o.due_time}</bdi>`}</p>
+      <p class="meta"><span>${o.season}</span><span>${o.fulfil === 'delivery' ? 'توصيل' : 'استلام من المحل'}</span>${o.phone && h`<bdi dir="ltr">${o.phone}</bdi>`}</p>
+      ${o.address && h`<p><b>العنوان</b> ${o.address}</p>`}${o.notes && h`<p><b>ملاحظات</b> ${o.notes}</p>`}
+      <ul class="rows">${o.items.map((i) => { const has = i.product_id ? stock[i.product_id] ?? 0 : null; return h`<li><span>${i.name}${isOpen(o) && has != null && has !== Infinity && has < +i.qty ? h` <mark>المتوفر ${num(has)}</mark>` : ''}</span><b>${num(i.qty)} <small>بسعر ${num(i.price)}</small></b></li>`; })}</ul>
+      <div class="split"><div><b>${num(o.total)}</b><span>الإجمالي</span></div><div><b>${num(paid[o.id])}</b><span>المدفوع</span></div><div><b>${num(left(o))}</b><span>المتبقي</span></div></div>
+      <div class="row">${isOpen(o) && h`<button type="button" class="btn ${o.status === 'ready' ? 'ink' : 'beige'} sm" data-act="next">${NEXT[o.status][1]}</button>`}${o.status !== 'cancelled' && left(o) > 0 && h`<button type="button" class="btn line sm" data-act="pay">تسجيل دفعة</button>`}${isOpen(o) && h`<button type="button" class="btn line sm" data-act="edit">تعديل</button>`}${wa(o.phone) && h`<a class="btn line sm" href="${wa(o.phone)}" target="_blank" rel="noopener">واتساب</a>`}${isOpen(o) && h`<button type="button" class="btn line sm" data-act="cancel">إلغاء الطلب</button>`}</div></div>`,
+    setup: (d, close) => d.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) { act = b.dataset.act; close(); } }) }).then(() => act); };
   el.innerHTML = h`<header class="ph"><h1>الطلبات</h1><button class="btn beige" data-do="add">${icon('plus')} طلب جديد</button></header>
+    <div class="ost">${[['money', money(sum(inSeason.filter((o) => o.status !== 'cancelled'), left)), 'المتبقي على الزبائن', '', ''], ['n', num(inSeason.filter((o) => ['new', 'preparing'].includes(o.status)).length), 'قيد الانتظار', 's-preparing', '1'], ['n', num(inSeason.filter((o) => o.status === 'ready').length), 'جاهز', 's-ready', '1'], ['n', num(inSeason.filter((o) => o.status === 'delivered').length), 'تم التسليم', 's-delivered', '0']].map(([k, v, l, c, go]) => go ? h`<button type="button" class="${c}" data-do="open" data-v="${go}"><b>${v}</b><span><i></i>${l}</span></button>` : h`<div class="${c}"><b>${v}</b><span>${l}</span></div>`)}</div>
     <div class="rb">${seg('open', { 1: 'المفتوحة', 0: 'المغلقة' }, st.open ? '1' : '0')}<div class="chips">${h`<button data-do="season" data-v="" aria-pressed="${st.season ? 'false' : 'true'}">كل المواسم</button>`}${cnt.map(([k, n]) => h`<button data-do="season" data-v="${k}" aria-pressed="${k === st.season ? 'true' : 'false'}">${k} <b>${num(n)}</b></button>`)}</div></div>
-    <div class="ord"><div>${days.length ? days.map((d) => h`<h2 class="day">${dLong(d)} <small>${hijri(d)}</small></h2><div class="ol">${list.filter((o) => o.due_date === d).map((o) => h`<article class="card ${o.status === 'ready' ? 'lilac' : isOpen(o) ? 'leaf' : 'deep'}">
-        <div class="hd"><h3>${o.customer}</h3><span class="tag">${STATUS[o.status]}</span></div><small>طلب ${num(o.no)}، ${o.season}، ${o.fulfil === 'delivery' ? 'توصيل' : 'استلام من المحل'}${o.due_time && h`، الساعة <bdi dir="ltr">${o.due_time}</bdi>`}</small>
-        <ul class="rows">${o.items.map((i) => h`<li><span>${i.name}</span><b>${num(i.qty)}</b></li>`)}</ul>${o.address && h`<p>${o.address}</p>`}${o.notes && h`<p>${o.notes}</p>`}
-        <div class="split"><div><b>${num(o.total)}</b><span>الإجمالي</span></div><div><b>${num(paid[o.id])}</b><span>المدفوع</span></div><div><b>${num(left(o))}</b><span>المتبقي</span></div></div>
-        <div class="row">${isOpen(o) && h`<button class="btn ${o.status === 'ready' ? 'ink' : 'beige'} sm" data-do="next" data-id="${o.id}">${NEXT[o.status][1]}</button>`}${o.status !== 'cancelled' && left(o) > 0 && h`<button class="btn line sm" data-do="pay" data-id="${o.id}">تسجيل دفعة</button>`}${isOpen(o) && h`<button class="btn line sm" data-do="edit" data-id="${o.id}">تعديل</button>`}${wa(o.phone) && h`<a class="btn line sm" href="${wa(o.phone)}" target="_blank" rel="noopener">واتساب</a>`}${isOpen(o) && h`<button class="btn line sm" data-do="cancel" data-id="${o.id}">إلغاء</button>`}</div></article>`)}</div>`) : h`<p class="empty card leaf">${st.open ? 'لا توجد طلبات مفتوحة. أضف طلباً ليُحجز له من المخزون.' : 'لا توجد طلبات مغلقة.'}</p>`}</div>
-    <aside>${st.open && list.length > 0 && h`<section class="card purple">${shape('flower')}<h2>الكميات المطلوبة${st.season && ` لموسم ${st.season}`}</h2><p>مجموع الأصناف في الطلبات المعروضة مقابل الموجود.</p><ul class="rows need">${Object.values(need).sort((a, b) => b.qty - a.qty).map((x) => { const miss = x.has == null ? 0 : x.qty - x.has; return h`<li><span>${x.name}</span><b>${num(x.qty)}<small>${x.has == null ? 'صنف خاص' : miss > 0 ? h`<mark>ينقص ${num(miss)}</mark>` : `الموجود ${num(x.has)}`}</small></b></li>`; })}</ul></section>
-      <section class="card beige">${shape('tulip')}<h2>المتبقي على الزبائن</h2><p class="big">${money(sum(list, left))}</p><p>من إجمالي ${money(sum(list, (o) => o.total))}</p></section>`}</aside></div>`.s;
+    <div class="ord"><div class="board" role="list">${(st.open ? ['new', 'preparing', 'ready'] : ['delivered', 'cancelled']).map((s) => { const col = list.filter((o) => o.status === s); return h`<section class="col s-${s}" role="listitem" aria-label="${STATUS[s]}"><h2><i></i><span>${STATUS[s]}</span><b>${num(col.length)}</b></h2>${col.length ? col.map(oc) : h`<p class="none">لا توجد طلبات</p>`}</section>`; })}</div>
+    </div>`.s;
 
   const row = (i = {}) => h`<div class="it"><label>الصنف<select data-f="product_id"><option value="">صنف خاص</option>${prods.map((p) => h`<option value="${p.id}" ${raw(p.id === i.product_id ? 'selected' : '')}>${p.name}، ${p.code}</option>`)}</select></label><label data-n ${raw(i.product_id ? 'hidden' : '')}>الوصف<input data-f="name" value="${i.name}"></label><label>الكمية<input data-f="qty" inputmode="decimal" dir="ltr" value="${i.qty ?? 1}"></label><label>سعر الوحدة<input data-f="price" inputmode="decimal" dir="ltr" value="${i.price ?? ''}"></label><button type="button" class="ib" data-rm aria-label="إزالة الصنف">${icon('trash')}</button></div>`;
   const form = (o) => modal({
@@ -46,7 +61,8 @@ export async function orders(ctx, el) {
   const read = (d) => $$('.it', d).map((w) => { const g = (f) => $(`[data-f=${f}]`, w).value, p = prods.find((x) => x.id === g('product_id')); return { product_id: p?.id || null, name: p?.name || g('name').trim(), qty: +g('qty') || 0, price: +g('price') || 0 }; });
   const pay = (o, title = 'تسجيل دفعة') => modal({ title, body: h`<p class="hint">${o.customer}، المتبقي ${num(left(o))}. تُسجَّل الدفعة في الدخل.</p><div class="fg">${field('المبلغ', 'a', { num: 1, req: 1, value: left(o) })}${field('طريقة الدفع', 'm', { options: METHODS })}${field('التاريخ', 'd', { type: 'date', req: 1, value: iso() })}</div>`, submit: (v) => store.rpc('pay_order', { p_order: o.id, p_amount: +v.a, p_method: v.m, p_date: v.d }).then(() => true) });
   const set = async (o, s, msg) => { try { await store.rpc('set_order_status', { p_order: o.id, p_status: s }); toast(msg); return true; } catch (e) { toast(errText(e), 1); } };
-  return {
+  const acts = {
+    view: async (d) => { const a = await details(find(d.id)); if (a) await acts[a]({ id: d.id }); },
     open: (d) => { st.open = d.v === '1'; ctx.redraw(); }, season: (d) => { st.season = d.v; ctx.redraw(); },
     add: async () => { if (await form()) { toast('حُفظ الطلب وحُجزت كمياته'); ctx.redraw(); } }, edit: async (d) => { if (await form(find(d.id))) { toast('تم الحفظ'); ctx.redraw(); } },
     pay: async (d) => { if (await pay(find(d.id))) { toast('سُجّلت الدفعة في الدخل'); ctx.redraw(); } },
@@ -57,4 +73,5 @@ export async function orders(ctx, el) {
     },
     cancel: async (d) => { const o = find(d.id); if (await confirmBox('إلغاء الطلب', `ستعود الكميات المحجوزة متاحة.${paid[o.id] ? ` المدفوع ${num(paid[o.id])} يبقى في الدخل، وإذا أرجعته للزبون سجّله في الصرف.` : ''}`, 'إلغاء الطلب')) { if (await set(o, 'cancelled', 'أُلغي الطلب')) ctx.redraw(); } },
   };
+  return acts;
 }
