@@ -46,10 +46,11 @@ export async function goods(ctx, el) {
       <div class="quick" aria-label="إضافة سريعة">${prods.slice(0, 12).map((p) => h`<button data-do="pick" data-id="${p.id}"><b>${p.name}</b><small><bdi dir="ltr">${p.code}</bdi></small></button>`)}</div></section>
       <section class="card lilac" id="cart"></section></div>`.s;
     const inp = $('#code', el), cartEl = $('#cart', el);
+    const price = (c) => c.price ?? +find(c.id).price;   // سعر الحبة: الأصلي أو المعدّل في السلة
     const draw = () => {
-      const tot = sum(st.cart, (c) => c.qty * find(c.id).price), disc = Math.min(tot, +(cartEl.querySelector('#disc')?.value || 0)), m = cartEl.querySelector('#pm')?.value || 'cash', sale = st.mode === 'sale';
+      const tot = sum(st.cart, (c) => c.qty * price(c)), disc = Math.min(tot, +(cartEl.querySelector('#disc')?.value || 0)), m = cartEl.querySelector('#pm')?.value || 'cash', sale = st.mode === 'sale';
       cartEl.innerHTML = h`<h2>${sale ? 'سلة البيع' : st.mode === 'purchase' ? 'بضاعة مستلمة' : 'تالف'}</h2>${st.cart.length ? h`<ul class="cart">${st.cart.map((c) => { const p = find(c.id); return h`<li><div><b>${p.name}</b><small>المتوفر ${num(p.qty)} ${p.unit}${res[p.id] > 0 && `، محجوز ${num(res[p.id])}`}</small></div>
-        <div class="step"><button data-do="dec" data-id="${p.id}" aria-label="إنقاص">${icon('minus')}</button><input inputmode="decimal" dir="ltr" data-q="${p.id}" value="${c.qty}" aria-label="كمية ${p.name}"><button data-do="inc" data-id="${p.id}" aria-label="زيادة">${icon('plus')}</button></div>${sale && h`<span>${money(c.qty * p.price)}</span>`}<button class="ib" data-do="rm" data-id="${p.id}" aria-label="إزالة">${icon('x')}</button></li>`; })}</ul>
+        <div class="step"><button data-do="dec" data-id="${p.id}" aria-label="إنقاص">${icon('minus')}</button><input inputmode="decimal" dir="ltr" data-q="${p.id}" value="${c.qty}" aria-label="كمية ${p.name}"><button data-do="inc" data-id="${p.id}" aria-label="زيادة">${icon('plus')}</button></div>${sale && h`<label class="pr${c.price != null && c.price !== +p.price ? ' chg' : ''}"><small>${c.price != null && c.price !== +p.price ? h`السعر <s>${num(p.price)}</s>` : 'سعر الحبة'}</small><input inputmode="decimal" dir="ltr" data-pr="${p.id}" value="${price(c)}" aria-label="سعر الحبة من ${p.name}"></label><span data-lt="${p.id}">${money(c.qty * price(c))}</span>`}<button class="ib" data-do="rm" data-id="${p.id}" aria-label="إزالة">${icon('x')}</button></li>`; })}</ul>
         ${sale ? h`<div class="fg two"><label>طريقة الدفع<select id="pm">${Object.entries(METHODS).map(([k, t]) => h`<option value="${k}" ${raw(k === m ? 'selected' : '')}>${t}</option>`)}</select></label><label>خصم<input id="disc" inputmode="decimal" dir="ltr" value="${disc || ''}" placeholder="0"></label></div><p class="tot"><span>الإجمالي</span><b id="tot">${money(tot - disc)}</b></p>`
           : h`<label>ملاحظة<input id="note" placeholder="${st.mode === 'purchase' ? 'اسم المورّد أو رقم الفاتورة' : 'سبب التلف'}"></label>`}
         <button class="btn ink wide" data-do="commit">${icon('check')} ${V[st.mode][0]}</button>` : h`<p class="empty">امسح كوداً أو اختر منتجاً ليظهر هنا.</p>${shape('sprig')}`}`.s;
@@ -66,7 +67,9 @@ export async function goods(ctx, el) {
     $('#sf', el).onsubmit = (e) => { e.preventDefault(); add(inp.value); inp.value = ''; inp.focus(); };
     cartEl.oninput = (e) => {
       if (e.target.dataset.q) { st.cart.find((c) => c.id === e.target.dataset.q).qty = +digits(e.target.value) || 0; }
-      if (e.target.dataset.q || e.target.id === 'disc') { const t = sum(st.cart, (c) => c.qty * find(c.id).price) - (+digits($('#disc', cartEl)?.value || 0) || 0), o = $('#tot', cartEl); if (o) o.innerHTML = money(Math.max(0, t)).s; }
+      if (e.target.dataset.pr) { const c = st.cart.find((x) => x.id === e.target.dataset.pr), v = digits(e.target.value).trim(); c.price = v === '' ? undefined : Math.max(0, +v || 0); const l = e.target.closest('label'), ch = c.price != null && c.price !== +find(c.id).price; l.classList.toggle('chg', ch); l.querySelector('small').innerHTML = (ch ? h`السعر <s>${num(find(c.id).price)}</s>` : h`سعر الحبة`).s; }
+      if (e.target.dataset.q || e.target.dataset.pr) { const c = st.cart.find((x) => x.id === (e.target.dataset.q || e.target.dataset.pr)), o = cartEl.querySelector(`[data-lt="${c.id}"]`); if (o) o.innerHTML = money(c.qty * price(c)).s; }
+      if (e.target.dataset.q || e.target.dataset.pr || e.target.id === 'disc') { const t = sum(st.cart, (c) => c.qty * price(c)) - (+digits($('#disc', cartEl)?.value || 0) || 0), o = $('#tot', cartEl); if (o) o.innerHTML = money(Math.max(0, t)).s; }
     };
     draw(); if (matchMedia('(pointer:fine)').matches) inp.focus();
     const bump = (d, n) => { const c = st.cart.find((x) => x.id === d.id), p = find(d.id); if (n > 0 && st.mode !== 'purchase' && p.track !== false && c.qty + n > +p.qty) { toast(`المتوفر من ${p.name}: ${num(p.qty)} فقط`, 1); return; } c.qty = Math.max(0, c.qty + n); if (!c.qty) st.cart = st.cart.filter((x) => x !== c); draw(); };
@@ -77,7 +80,7 @@ export async function goods(ctx, el) {
         if (st.cart.some((c) => !(c.qty > 0))) { toast('أدخل كمية أكبر من صفر لكل منتج', 1); return; }
         b.disabled = true; b.classList.add('busy');
         try {
-          if (st.mode === 'sale') { await store.rpc('sell', { p_project: pid, p_items: st.cart.map(({ id, qty }) => ({ id, qty })), p_method: $('#pm', el).value, p_discount: +digits($('#disc', el).value) || 0, p_date: iso() }); st.cart = []; toast('تم البيع وسُجّل الدخل'); }
+          if (st.mode === 'sale') { await store.rpc('sell', { p_project: pid, p_items: st.cart.map((c) => (c.price != null && c.price !== +find(c.id).price ? { id: c.id, qty: c.qty, price: c.price } : { id: c.id, qty: c.qty })), p_method: $('#pm', el).value, p_discount: +digits($('#disc', el).value) || 0, p_date: iso() }); st.cart = []; toast('تم البيع وسُجّل الدخل'); }
           else { const note = $('#note', el).value.trim(); while (st.cart.length) { const c = st.cart.at(-1); await store.rpc('add_move', { p_product: c.id, p_type: st.mode, p_qty: c.qty, p_note: note, p_date: iso() }); st.cart.pop(); } toast(st.mode === 'purchase' ? 'زادت كميات المخزون' : 'خُصم التالف من المخزون'); }
           ctx.redraw();
         } catch (e) { toast(errText(e), 1); b.disabled = false; b.classList.remove('busy'); }
