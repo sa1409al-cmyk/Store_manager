@@ -5,7 +5,7 @@ import { demoStore } from './store-demo.js';
 import { supabaseStore } from './store-supabase.js';
 import { withOffline } from './offline.js';
 import { home, reports, settings, admin } from './views-main.js';
-import { income, expenses } from './views-money.js';
+import { income, expenses, reviewRead } from './views-money.js';
 import { goods, leaveGoods } from './views-goods.js';
 import { orders } from './views-orders.js';
 
@@ -18,6 +18,7 @@ document.addEventListener('click', (e) => {
   if (b.dataset.pref === 'lang') setLang(getLang() === 'en' ? 'ar' : 'en'); else setTheme(isDark() ? 'light' : 'dark');
   rerender();
 });
+let lastCtx = null;   // سياق الصفحة الحالية، لمراجعة الدخل الذي قُرئ بعد عودة الإنترنت
 let rerender = () => {};
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => rerender()); let store, me, project, user, limit = 60, seq = 0, acts = {};
 const mem = { get: () => { try { return localStorage.getItem('project'); } catch { return null; } }, set: (v) => { try { localStorage.setItem('project', v); } catch { /* غير متاح */ } } };
@@ -32,7 +33,7 @@ async function boot() {
     let cfg; try { cfg = await (await fetch('/api/config')).json(); localStorage.setItem('cfg', JSON.stringify(cfg)); } catch { try { cfg = JSON.parse(localStorage.getItem('cfg')) || {}; } catch { cfg = {}; } }
     if (!cfg.url || !cfg.key) { gate(h`<h1>بقي ربط قاعدة البيانات</h1><p>أضف SUPABASE_URL و SUPABASE_ANON_KEY في إعدادات Vercel ثم أعد النشر. الخطوات في ملف README.</p><a class="btn beige" href="?demo">افتح النسخة التجريبية</a>`); return; }
     if (!window.supabase) { gate(h`<h1>تعذر تحميل الصفحة كاملة</h1><p>تحقق من الإنترنت ثم أعد المحاولة.</p><button class="btn beige" id="re">إعادة المحاولة</button>`); $('#re').onclick = () => location.reload(); return; }
-    store = withOffline(await supabaseStore(cfg)); store.onSynced(() => rerender());
+    store = withOffline(await supabaseStore(cfg)); store.onSynced(() => rerender()); store.onReady((out, pid) => (lastCtx?.pid === pid ? reviewRead(lastCtx, out) : (toast('افتح المشروع الذي سُجّلت فيه القراءة ثم أعد المحاولة', 1), false)));
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     store.onRecovery(() => modal({ title: 'كلمة مرور جديدة', body: field('كلمة المرور', 'p', { type: 'password', req: 1, attr: 'minlength="8" autocomplete="new-password"' }), submit: (v) => store.setPassword(v.p).then(() => true) }).then((ok) => ok && toast('تغيّرت كلمة المرور')));
   }
@@ -93,7 +94,7 @@ async function go(same) {
   nav.forEach((a) => { if (a.dataset.k === k) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); nav.find((a) => a.dataset.k === k).scrollIntoView({ block: 'nearest', inline: 'center' });
   document.title = `${tr(V[k][0])} | ${project?.name || tr('إدارة المشاريع')}`; view.classList.add('loading');
   const el = document.createElement('div'); el.className = `v v-${k}`;
-  const ctx = { store, project, pid: project?.id, manager: project?.role === 'manager', can, limit, redraw: () => go(true), reload: enter, more: (a) => a.length > limit && h`<button class="btn line sm" data-do="more">عرض المزيد (${a.length - limit})</button>` };
+  const ctx = lastCtx = { store, project, pid: project?.id, manager: project?.role === 'manager', can, limit, redraw: () => go(true), reload: enter, more: (a) => a.length > limit && h`<button class="btn line sm" data-do="more">عرض المزيد (${a.length - limit})</button>` };
   let a = {}; try { a = await V[k][1](ctx, el); } catch (e) { console.error(e); el.innerHTML = h`<section class="card leaf"><h2>تعذر تحميل الصفحة</h2><p>${errText(e)}</p><button class="btn beige" data-do="retry">إعادة المحاولة</button></section>`.s; a = { retry: () => go() }; }
   if (my !== seq) return; acts = a; const y = scrollY; view.replaceChildren(el); view.classList.remove('loading'); scrollTo(0, same ? y : 0);
   if (k === 'goods' && matchMedia('(pointer:fine)').matches) $('#code', el)?.focus({ preventScroll: true });
