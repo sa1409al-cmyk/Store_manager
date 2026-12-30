@@ -55,9 +55,9 @@ export function demoStore() {
   const ord = (oid) => db.orders.find((x) => x.id === oid);
   const rpcs = {
     sell({ p_items, p_method, p_discount, p_date }) {
-      const c = p_items.map((x) => ({ p: prod(x.id), q: +x.qty })); c.forEach(({ p, q }) => take(p, q));
-      const total = sum(c, (x) => x.q * x.p.price) - (p_discount || 0); if (total <= 0) throw new Error('إجمالي البيع يجب أن يكون أكبر من صفر');
-      const iid = id(); db.income.push({ id: iid, project_id: P, date: p_date, amount: total, method: p_method, category: 'بيع مباشر', description: c.map((x) => `${x.q} × ${x.p.name}`).join('، ') + (p_discount ? ` (خصم ${p_discount})` : ''), source: 'sale', created_by: who[role], created_at: new Date().toISOString() });
+      const c = p_items.map((x) => ({ p: prod(x.id), q: +x.qty, pr: x.price != null ? +x.price : null })); c.forEach(({ p, q }) => take(p, q));
+      const total = sum(c, (x) => x.q * (x.pr ?? x.p.price)) - (p_discount || 0); if (total <= 0) throw new Error('إجمالي البيع يجب أن يكون أكبر من صفر');
+      const iid = id(); db.income.push({ id: iid, project_id: P, date: p_date, amount: total, method: p_method, category: 'بيع مباشر', description: c.map((x) => `${x.q} × ${x.p.name}${x.pr != null && x.pr !== +x.p.price ? ` (بسعر ${x.pr} بدل ${x.p.price})` : ''}`).join('، ') + (p_discount ? ` (خصم ${p_discount})` : ''), source: 'sale', created_by: who[role], created_at: new Date().toISOString() });
       c.forEach(({ p, q }) => { if (p.track !== false) p.qty -= q; move(p, 'sale', -q, { income_id: iid, date: p_date }); }); return iid;
     },
     add_move({ p_product, p_type, p_qty, p_note, p_date }) {
