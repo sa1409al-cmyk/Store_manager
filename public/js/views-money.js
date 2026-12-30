@@ -36,7 +36,7 @@ export async function income(ctx, el) {
     e.preventDefault(); const text = $('#smart-text', el).value.trim(), f = fi.files[0]; if (!text && !f) { toast('اكتب ما بعته أو أرفق صورة', 1); return; }
     const b = $('#smart [type=submit]', el); b.disabled = true; b.classList.add('busy');
     try { const out = await store.ai({ project: pid, kind: 'income', text, file: f ? await shrink(f) : null, today: iso() }); await review(ctx, out); }
-    catch (x) { toast(errText(x), 1); }
+    catch (x) { if (x.queued) { $('#smart-text', el).value = ''; fi.value = ''; $('.file span', el).textContent = 'أرفق صورة'; } else toast(errText(x), 1); }
     b.disabled = false; b.classList.remove('busy');
   };
   return {
@@ -51,8 +51,9 @@ export async function income(ctx, el) {
 }
 
 // مراجعة ما قرأه الذكاء الاصطناعي قبل الحفظ
+export const reviewRead = (ctx, out) => review(ctx, out);
 async function review(ctx, { rows, note }) {
-  if (!rows.length) { toast(note || 'لم أجد مبالغ واضحة، أعد الصياغة أو أدخل يدوياً', 1); return; }
+  if (!rows.length) { toast(note || 'لم أجد مبالغ واضحة، أعد الصياغة أو أدخل يدوياً', 1); return false; }
   const ok = await modal({
     title: `راجع ${num(rows.length)} ${rows.length > 1 ? 'عمليات' : 'عملية'} قبل الحفظ`, wide: true, ok: 'حفظ الكل',
     body: h`${note && h`<p class="hint">${note}</p>`}${rows.map((r, i) => h`<fieldset class="rv" data-i="${i}"><button type="button" class="ib" data-rm aria-label="استبعاد هذه العملية">${icon('trash')}</button>${incomeForm(ctx, r)}</fieldset>`)}`,
@@ -63,6 +64,7 @@ async function review(ctx, { rows, note }) {
     },
   });
   if (ok) { toast('تم حفظ الدخل'); ctx.redraw(); }
+  return ok;
 }
 
 const expenseForm = (r = {}) => h`<div class="fg">${field('الإجمالي مع الضريبة', 'amount', { num: 1, req: 1, value: r.amount })}${field('منها ضريبة', 'vat', { num: 1, value: r.vat || 0 })}${field('المورّد', 'vendor', { value: r.vendor })}${field('رقم الفاتورة', 'invoice_no', { value: r.invoice_no })}
@@ -106,7 +108,7 @@ export async function expenses(ctx, el) {
 
   el.querySelectorAll('[data-up]').forEach((inp) => {
     inp.onchange = async () => {
-      const files = [...inp.files], msg = $('#up-st', el); let done = 0; el.querySelectorAll('[data-up]').forEach((x) => { x.disabled = true; });
+      const files = [...inp.files], msg = $('#up-st', el); let done = 0, later = 0; el.querySelectorAll('[data-up]').forEach((x) => { x.disabled = true; });
       for (const [i, f] of files.entries()) {
         msg.textContent = `جارٍ قراءة الفاتورة ${i + 1} من ${files.length}…`; let blob;
         try {
@@ -115,11 +117,12 @@ export async function expenses(ctx, el) {
           const image_path = await store.uploadInvoice(pid, blob);
           await store.insert('expenses', out.rows.map((x) => ({ ...x, vat: Math.min(x.vat, x.amount), project_id: pid, status: 'draft', source: 'ai', image_path }))); done++;
         } catch (e) {     // تعذرت القراءة: لا تضيع الصورة، يكمل المدير يدوياً
+          if (e.queued) { later++; continue; }   // بلا إنترنت: حُفظت على الجهاز وتُقرأ لاحقاً
           toast(`${f.name}: ${errText(e)}`, 1);
           if (blob) await modal({ title: 'أكمل الفاتورة يدوياً', body: h`<p class="hint">تعذرت القراءة التلقائية. سيتم حفظ الصورة مع ما تدخله.</p>${expenseForm()}`, submit: async (v) => { const x = posE(v); await store.insert('expenses', { ...x, project_id: pid, status: 'approved', source: 'manual', image_path: await store.uploadInvoice(pid, blob) }); done++; } });
         }
       }
-      if (done) toast(done > 1 ? `أضيفت ${num(done)} فواتير` : 'أضيفت الفاتورة'); ctx.redraw();
+      if (done) toast(done > 1 ? `أضيفت ${num(done)} فواتير` : 'أضيفت الفاتورة'); else if (later > 1) toast(`حُفظت ${num(later)} صور على الجهاز، وتُقرأ عند عودة الإنترنت`); ctx.redraw();
     };
   });
   const acts = {
