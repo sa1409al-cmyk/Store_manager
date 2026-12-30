@@ -16,8 +16,16 @@ const ls = {
   },
 };
 
+// الصور لا تتسع في localStorage، فتُحفظ في IndexedDB على الجهاز حتى تُقرأ
+const idb = () => new Promise((ok, no) => { const r = indexedDB.open('offline-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const files = {
+  put: async (k, v) => { const d = await idb(); await new Promise((ok, no) => { const tx = d.transaction('f', 'readwrite'); tx.objectStore('f').put(v, k); tx.oncomplete = ok; tx.onerror = () => no(tx.error); }); },
+  get: async (k) => { const d = await idb(); return new Promise((ok, no) => { const q = d.transaction('f').objectStore('f').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); },
+  del: async (k) => { try { const d = await idb(); d.transaction('f', 'readwrite').objectStore('f').delete(k); } catch { /* */ } },
+};
+
 export function withOffline(store) {
-  let uid = ls.get('ou')?.id || 'anon', busy = false, onSynced = () => {};
+  let uid = ls.get('ou')?.id || 'anon', busy = false, onSynced = () => {}, onReady = null;
   const QK = () => `oq:${uid}`, queue = () => ls.get(QK(), []), save = (q) => { ls.set(QK(), q); paint(); };
   const ck = (...a) => `oc:${uid}:${JSON.stringify(a)}`;
   const push = (item) => { save([...queue(), { ...item, qid: crypto.randomUUID(), at: new Date().toISOString() }]); };
@@ -61,6 +69,19 @@ export function withOffline(store) {
     if (x.kind === 'insert') await store.insert(x.t, x.rows);
     else if (x.kind === 'sell') await store.rpc('sell', x.args);
     else if (x.kind === 'move') await store.rpc('add_move', x.args);
+    else if (x.kind === 'read') {   // صورة أو نص حُفظ بلا إنترنت: يُقرأ الآن
+      const file = x.fk ? await files.get(x.fk) : null; if (x.fk && !file) throw new Error('لم تعد الصورة موجودة على هذا الجهاز');
+      const out = await store.ai({ project: x.project, kind: x.ak, text: x.text || '', file, today: x.today });
+      if (x.ak === 'expense') {
+        if (!out.rows.length) throw new Error(out.note || 'تعذرت قراءة الفاتورة، أدخلها يدوياً من الصورة');
+        const image_path = file ? await store.uploadInvoice(x.project, file) : null;
+        await store.insert('expenses', out.rows.map((r) => ({ ...r, vat: Math.min(r.vat, r.amount), project_id: x.project, status: 'draft', source: 'ai', image_path })));
+        if (x.fk) files.del(x.fk);
+      } else {
+        if (!out.rows.length) throw new Error(out.note || 'لم أجد مبالغ واضحة، أدخلها يدوياً');
+        return { ready: out };   // الدخل يُراجع قبل الحفظ: يبقى هنا حتى تفتحه
+      }
+    }
   }
   async function flush(manual) {
     if (busy || !navigator.onLine) return; const start = queue(); if (!start.length) return;
@@ -68,8 +89,8 @@ export function withOffline(store) {
     try {
       try { await store.session(); } catch { return; }   // يجدّد جلسة الدخول قبل الرفع، ويحاول لاحقاً إن تعذّر
       for (const x of queue()) {
-        if (x.err && !manual) continue;
-        try { await sendItem(x); sent++; save(queue().filter((y) => y.qid !== x.qid)); }
+        if ((x.err && !manual) || x.ready) continue;
+        try { const r = await sendItem(x); if (r?.ready) { save(queue().map((y) => (y.qid === x.qid ? { ...y, ready: r.ready, err: null } : y))); toast('قُرئ دخل حُفظ بلا إنترنت. افتح زر الحالة لمراجعته وحفظه'); continue; } sent++; save(queue().filter((y) => y.qid !== x.qid)); }
         catch (e) {
           if (dup(e)) { sent++; save(queue().filter((y) => y.qid !== x.qid)); continue; }
           if (isNet(e)) break;
@@ -90,19 +111,29 @@ export function withOffline(store) {
   function paint() {
     if (!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.className = 'net'; pill.onclick = review; new MutationObserver(() => { if (!pill.isConnected || !pill.parentElement.matches('.prefs')) place(); }).observe(document.body, { childList: true, subtree: true }); }
     place();
-    const q = queue(), bad = q.filter((x) => x.err).length, off = !navigator.onLine, text = off ? 'بلا إنترنت' : busy ? 'يُرفع الآن' : bad ? `تعذّر رفع ${num(bad)}` : 'بانتظار الرفع';
+    const q = queue(), bad = q.filter((x) => x.err).length, rdy = q.filter((x) => x.ready).length, off = !navigator.onLine, text = off ? 'بلا إنترنت' : busy ? 'يُرفع الآن' : bad ? `تعذّر رفع ${num(bad)}` : rdy ? 'جاهز للمراجعة' : 'بانتظار الرفع';
     pill.hidden = !off && !q.length; pill.classList.toggle('bad', !!bad); pill.classList.toggle('off', off);
     pill.setAttribute('aria-label', q.length ? `${text}: ${num(q.length)}` : text); pill.title = pill.getAttribute('aria-label');
     pill.innerHTML = h`${icon(off ? 'offline' : bad ? 'warn' : 'spark')}<span>${text}</span>${q.length ? h`<b>${num(q.length)}</b>` : ''}`.s;
   }
-  const label = (x) => x.kind === 'sell' ? `بيع: ${x.desc} — ${money(x.total)}` : x.kind === 'move' ? `${x.args.p_type === 'purchase' ? 'استلام' : 'تالف'}: ${x.name || ''} × ${num(x.args.p_qty)}` : `${x.t === 'income' ? 'دخل' : 'صرف'}: ${x.rows.map((r) => `${r.description || r.vendor || r.category || ''} ${money(r.amount)}`).join('، ')}`;
+  const label = (x) => x.kind === 'read' ? `${x.ak === 'expense' ? 'صورة فاتورة صرف' : 'قراءة دخل'}${x.text ? `: ${x.text.slice(0, 50)}` : x.fk ? ' (صورة)' : ''}${x.ready ? ` — ${num(x.ready.rows.length)} عمليات جاهزة للمراجعة` : ''}` : x.kind === 'sell' ? `بيع: ${x.desc} — ${money(x.total)}` : x.kind === 'move' ? `${x.args.p_type === 'purchase' ? 'استلام' : 'تالف'}: ${x.name || ''} × ${num(x.args.p_qty)}` : `${x.t === 'income' ? 'دخل' : 'صرف'}: ${x.rows.map((r) => `${r.description || r.vendor || r.category || ''} ${money(r.amount)}`).join('، ')}`;
   async function review() {
-    const q = queue();
-    await modal({ title: 'العمليات المحفوظة على الجهاز', ok: navigator.onLine && q.length ? 'ارفع الآن' : '', cancel: 'إغلاق',
+    const q = queue(); let next = null;
+    await modal({ title: 'العمليات المحفوظة على الجهاز', ok: navigator.onLine && q.some((x) => !x.ready) ? 'ارفع الآن' : '', cancel: 'إغلاق',
       body: h`<p class="hint">${navigator.onLine ? 'تُرفع تلقائياً. العملية التي رفضها الخادم تبقى هنا مع السبب حتى تعيد المحاولة أو تحذفها.' : 'أنت بلا إنترنت. تُرفع هذه العمليات تلقائياً عند عودة الاتصال.'}</p>
-        ${q.length ? h`<ul class="rows oq">${q.map((x) => h`<li><span>${label(x)}<small>${new Date(x.at).toLocaleString()}${x.err ? h` — <b class="down">${x.err}</b>` : ''}</small></span><button type="button" class="ib" data-oq="${x.qid}" aria-label="حذف">${icon('trash')}</button></li>`)}</ul>` : h`<p>لا توجد عمليات بانتظار الرفع.</p>`}`,
-      setup: (d) => d.addEventListener('click', (e) => { const b = e.target.closest('[data-oq]'); if (!b) return; save(queue().filter((y) => y.qid !== b.dataset.oq)); b.closest('li').remove(); onSynced(); }),
+        ${q.length ? h`<ul class="rows oq">${q.map((x) => h`<li><span>${label(x)}<small>${new Date(x.at).toLocaleString()}${x.err ? h` — <b class="down">${x.err}</b>` : ''}</small></span><span class="oqa">${x.ready && h`<button type="button" class="btn ink sm" data-oqr="${x.qid}">مراجعة وحفظ</button>`}${x.fk && h`<button type="button" class="ib" data-oqi="${x.fk}" aria-label="عرض الصورة">${icon('eye')}</button>`}<button type="button" class="ib" data-oq="${x.qid}" aria-label="حذف">${icon('trash')}</button></span></li>`)}</ul>` : h`<p>لا توجد عمليات بانتظار الرفع.</p>`}`,
+      setup: (d, close) => d.addEventListener('click', async (e) => {
+        const r = e.target.closest('[data-oqr]'); if (r) { next = r.dataset.oqr; close(); return; }
+        const im = e.target.closest('[data-oqi]'); if (im) { const f = await files.get(im.dataset.oqi); if (f) window.open(URL.createObjectURL(f), '_blank', 'noopener'); return; }
+        const b = e.target.closest('[data-oq]'); if (!b) return; const x = queue().find((y) => y.qid === b.dataset.oq); if (x?.fk) files.del(x.fk);
+        save(queue().filter((y) => y.qid !== b.dataset.oq)); b.closest('li').remove(); onSynced();
+      }),
       submit: () => flush(true) });
+    if (next) {   // دخل قُرئ بعد عودة الاتصال: يفتح نافذة المراجعة المعتادة، ويُحذف من الطابور بعد الحفظ
+      const x = queue().find((y) => y.qid === next);
+      if (!onReady) { toast('افتح صفحة الدخل ثم أعد المحاولة', 1); return; }
+      if (x && await onReady(x.ready, x.project)) { if (x.fk) files.del(x.fk); save(queue().filter((y) => y.qid !== x.qid)); }
+    }
   }
   addEventListener('online', () => { paint(); flush(); }); addEventListener('offline', paint);
   setInterval(() => flush(), 30000);
@@ -145,7 +176,7 @@ export function withOffline(store) {
     async rpc(fn, args) {
       if (fn === 'sell') {
         const a = { ...args, p_id: crypto.randomUUID() }, pr = prodsOf(a.p_project), find = (id) => pr.find((p) => p.id === id) || { name: '', price: 0 };
-        const total = a.p_items.reduce((s, i) => s + i.qty * find(i.id).price, 0) - (a.p_discount || 0);
+        const total = a.p_items.reduce((s, i) => s + i.qty * (i.price ?? find(i.id).price), 0) - (a.p_discount || 0);
         return (await tryOrQueue(() => store.rpc(fn, a), { kind: 'sell', args: a, total, desc: a.p_items.map((i) => `${num(i.qty)} × ${find(i.id).name}`).join('، ') })) ?? a.p_id;
       }
       if (fn === 'add_move' && args.p_type !== 'adjust') {
@@ -156,7 +187,16 @@ export function withOffline(store) {
       if (['reserved_stock', 'member_names', 'is_platform_admin', 'admin_projects'].includes(fn)) return cached(ck('rpc', fn, args), () => store.rpc(fn, args));
       return online(store.rpc)(fn, args);
     },
-    setCost: online(store.setCost), ai: online(store.ai), staff: online(store.staff),
+    setCost: online(store.setCost),
+    onReady: (cb) => { onReady = cb; },
+    async ai(args) {   // بلا إنترنت: تُحفظ الصورة أو النص على الجهاز ويُقرأ عند عودة الاتصال
+      if (!['income', 'expense'].includes(args.kind)) return online(store.ai)(args);
+      if (navigator.onLine) { try { return await store.ai(args); } catch (e) { if (!isNet(e)) throw e; } }
+      const fk = args.file ? `f:${crypto.randomUUID()}` : null; if (fk) await files.put(fk, args.file);
+      push({ kind: 'read', ak: args.kind, project: args.project, text: args.text || '', fk, today: args.today });
+      toast(args.kind === 'expense' ? 'حُفظت صورة الفاتورة على الجهاز، وتُقرأ تلقائياً عند عودة الإنترنت' : 'حُفظ على الجهاز، ويُقرأ عند عودة الإنترنت ثم تراجعه قبل الحفظ');
+      const e = new Error('saved offline'); e.queued = true; throw e;
+    }, staff: online(store.staff),
     uploadInvoice: online(store.uploadInvoice), invoiceUrl: online(store.invoiceUrl),
     pendingCount: () => queue().length,
   };
