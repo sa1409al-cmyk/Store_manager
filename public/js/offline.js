@@ -66,7 +66,7 @@ export function withOffline(store) {
     if (busy || !navigator.onLine) return; const start = queue(); if (!start.length) return;
     busy = true; paint(); let sent = 0;
     try {
-      await store.session();                          // يجدّد جلسة الدخول قبل الرفع
+      try { await store.session(); } catch { return; }   // يجدّد جلسة الدخول قبل الرفع، ويحاول لاحقاً إن تعذّر
       for (const x of queue()) {
         if (x.err && !manual) continue;
         try { await sendItem(x); sent++; save(queue().filter((y) => y.qid !== x.qid)); }
@@ -82,11 +82,18 @@ export function withOffline(store) {
 
   // ---------- مؤشر الحالة ----------
   let pill;
+  // الزر يعيش بجانب زرّي اللغة والوضع، ويعود إليهما كلما أُعيد رسم الصفحة
+  function place() {
+    const home = document.querySelector('.foot .prefs') || document.querySelector('.prefs');
+    if (home && pill.parentElement !== home) home.prepend(pill); else if (!home && !pill.isConnected) document.body.append(pill);
+  }
   function paint() {
-    if (!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.className = 'net'; pill.onclick = review; document.body.append(pill); }
-    const q = queue(), bad = q.filter((x) => x.err).length, off = !navigator.onLine;
+    if (!pill) { pill = document.createElement('button'); pill.type = 'button'; pill.className = 'net'; pill.onclick = review; new MutationObserver(() => { if (!pill.isConnected || !pill.parentElement.matches('.prefs')) place(); }).observe(document.body, { childList: true, subtree: true }); }
+    place();
+    const q = queue(), bad = q.filter((x) => x.err).length, off = !navigator.onLine, text = off ? 'بلا إنترنت' : busy ? 'يُرفع الآن' : bad ? `تعذّر رفع ${num(bad)}` : 'بانتظار الرفع';
     pill.hidden = !off && !q.length; pill.classList.toggle('bad', !!bad); pill.classList.toggle('off', off);
-    pill.innerHTML = h`${icon(off ? 'x' : bad ? 'x' : 'spark')}<span>${off ? 'بلا إنترنت' : busy ? 'يُرفع الآن' : bad ? `تعذّر رفع ${num(bad)}` : 'بانتظار الرفع'}${q.length ? ` · ${num(q.length)}` : ''}</span>`.s;
+    pill.setAttribute('aria-label', q.length ? `${text}: ${num(q.length)}` : text); pill.title = pill.getAttribute('aria-label');
+    pill.innerHTML = h`${icon(off ? 'offline' : bad ? 'warn' : 'spark')}<span>${text}</span>${q.length ? h`<b>${num(q.length)}</b>` : ''}`.s;
   }
   const label = (x) => x.kind === 'sell' ? `بيع: ${x.desc} — ${money(x.total)}` : x.kind === 'move' ? `${x.args.p_type === 'purchase' ? 'استلام' : 'تالف'}: ${x.name || ''} × ${num(x.args.p_qty)}` : `${x.t === 'income' ? 'دخل' : 'صرف'}: ${x.rows.map((r) => `${r.description || r.vendor || r.category || ''} ${money(r.amount)}`).join('، ')}`;
   async function review() {
