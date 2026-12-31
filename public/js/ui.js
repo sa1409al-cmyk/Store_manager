@@ -235,11 +235,24 @@ export async function saveFile(blob, filename) {
 // تصغير صورة الفاتورة قبل الرفع
 export async function shrink(file) {
   if (file.type === 'application/pdf') { if (file.size > 3e6) throw new Error('ملف PDF أكبر من 3 ميجابايت، صوّر الفاتورة بدلاً منه'); return file; }
-  let b; try { b = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw new Error('تعذر فتح الصورة، استخدم JPG أو PNG'); }
-  const k = Math.min(1, 1800 / Math.max(b.width, b.height)), c = document.createElement('canvas');
-  c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height);
-  return new Promise((r) => c.toBlob(r, 'image/jpeg', .85));
+  // الأجهزة القديمة (مثل آيباد بنظام قديم) لا تدعم createImageBitmap، فنفتح الصورة بعنصر img بدلاً منها
+  let b = null;
+  if (window.createImageBitmap) { try { b = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { b = null; } }
+  if (!b) {
+    const url = URL.createObjectURL(file);
+    try { b = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; }); }
+    catch { URL.revokeObjectURL(url); throw new Error('تعذر فتح الصورة، استخدم JPG أو PNG'); }
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const W = b.naturalWidth || b.width, H = b.naturalHeight || b.height;
+  const k = Math.min(1, 1800 / Math.max(W, H)), c = document.createElement('canvas');
+  c.width = Math.round(W * k); c.height = Math.round(H * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height);
+  return new Promise((r) => {
+    if (c.toBlob) c.toBlob((x) => r(x || dataBlob(c.toDataURL('image/jpeg', .85))), 'image/jpeg', .85);
+    else r(dataBlob(c.toDataURL('image/jpeg', .85)));
+  });
 }
+const dataBlob = (u) => { const s = atob(u.split(',')[1]), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type: 'image/jpeg' }); };
 export const b64 = (blob) => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = no; f.readAsDataURL(blob); });
 export function printHTML(html) {
   if (window.claude?.use) { modal({ title: 'معاينة الطباعة', body: h`<p class="hint">الطباعة تعمل في الموقع بعد نشره، وهذا شكل الصفحة.</p><div class="paper">${html}</div>`, ok: '', cancel: 'إغلاق', wide: true }); return; }
