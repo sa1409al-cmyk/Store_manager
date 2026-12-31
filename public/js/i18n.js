@@ -1,6 +1,14 @@
 // اللغة: العربية هي لغة الكود، والإنجليزية تُترجم من القاموس عند العرض
 // Language: the interface is written in Arabic; English is applied from this dictionary at render time.
 const EN = {
+  'كاش بداية اليوم': 'Opening cash',
+  'بداية الدوام': 'Start of shift',
+  'عدّ الكاش الموجود في الدرج الآن واكتبه. إذا الدرج فارغ اكتب صفر': 'Count the cash in the drawer now and enter it. If it is empty, enter zero',
+  'اكتب كاش بداية اليوم': 'Enter opening cash',
+  'كم الكاش الموجود في الدرج قبل أول عميل؟': 'How much cash is in the drawer before the first customer?',
+  'الكاش في الدرج': 'Cash in drawer',
+  'بداية': 'opening',
+  'كاش بداية اليوم مسجل من قبل، والمدير فقط يعدّله': 'Opening cash is already recorded; only the manager can change it',
   'الكل': 'All',
   'استلام وتالف': 'Receive & waste',
   'ابحث بالاسم أو امسح الكود': 'Search by name or scan the code',
@@ -45,12 +53,10 @@ const EN = {
   'تعذر النسخ': 'Could not copy',
   'سند بسيط، وليس فاتورة ضريبية': 'A simple receipt, not a tax invoice',
   'عدّ الدرج بعد آخر بيعة، واكتب صفر إذا لا يوجد مبلغ': 'Count the drawer after the last sale, and enter zero where there is no amount',
-  'فكة أول اليوم': 'Opening change',
   'كاش أُخذ من الدرج': 'Cash taken from drawer',
   'الكاش الموجود الآن': 'Cash there now',
   'مجموع جهاز الشبكة': 'Card machine total',
   'نتيجة الإقفال': 'Closing result',
-  'فكة': 'change',
   'مأخوذ': 'taken',
   'الشبكة في الموقع': 'Card on this site',
   'الشبكة في الجهاز': 'Card on the machine',

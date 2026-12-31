@@ -1,5 +1,5 @@
 // صفحة البيع (الكاشير): أزرار المنتجات من البضاعة، أو مبلغ آخر، ثم طريقة الدفع والسند، وإقفال اليوم
-import { $, $$, h, icon, num, money, moneyText, sum, METHODS, iso, addDays, dShort, dLong, dTime, digits, fold, modal, toast, errText, field, table } from './ui.js';
+import { $, $$, h, icon, num, money, moneyText, sum, METHODS, iso, shopDay, addDays, dShort, dLong, dTime, digits, fold, modal, toast, errText, field, table } from './ui.js';
 import { normCode, beep, cameraScan } from './barcode.js';
 import { camera, leaveGoods } from './views-goods.js';
 import { tr } from './i18n.js';
@@ -7,14 +7,13 @@ import { tr } from './i18n.js';
 const st = { pid: null, cart: [], other: [], method: '', disc: '', q: '', cat: '' };
 export const expected = (x) => sum([x.opening, x.cash_sales, -x.cash_out], (v) => v);
 const diff = (d) => d === 0 ? h`<b class="up">مطابق</b>` : h`<b class="down">${d < 0 ? 'ناقص' : 'زايد'} ${money(Math.abs(d))}</b>`;
-const floatMem = { get: (p) => { try { return localStorage.getItem(`float:${p}`) || ''; } catch { return ''; } }, set: (p, v) => { try { localStorage.setItem(`float:${p}`, v); } catch { /* غير متاح */ } } };
 
 // رقم السند من تاريخ العملية ومعرّفها، فلا يتغير إذا أُعيد إرساله
 export const receiptNo = (x) => `${x.date.slice(2).replace(/-/g, '')}-${String(x.id).replace(/-/g, '').slice(0, 5).toUpperCase()}`;
 const phone = (v) => { const p = digits(v).replace(/\D/g, '').replace(/^00/, ''); return /^05\d{8}$/.test(p) ? `966${p.slice(1)}` : /^5\d{8}$/.test(p) ? `966${p}` : p; };
 function receipt(ctx, rows, items, title = 'سند بيع') {   // rows: عمليات الدخل، items: أسطر المشتريات
   const line = (k, v) => `${tr(k)}: ${v}`, x = rows[0];
-  const text = [ctx.project.name, tr('سند بيع'), line('رقم', receiptNo(x)), line('التاريخ', `${x.date} ${dTime(new Date(x.created_at || Date.now()))}`), ...items, line('المبلغ', tr(moneyText(sum(rows)))), line('الدفع', tr(METHODS[x.method])), tr('شكراً لزيارتك')].filter(Boolean).join('\n');
+  const text = [ctx.project.name, tr('سند بيع'), line('رقم', receiptNo(x)), line('التاريخ', `${iso(new Date(x.created_at || Date.now()))} ${dTime(new Date(x.created_at || Date.now()))}`), ...items, line('المبلغ', tr(moneyText(sum(rows)))), line('الدفع', tr(METHODS[x.method])), tr('شكراً لزيارتك')].filter(Boolean).join('\n');
   const link = (p) => `https://wa.me/${phone(p)}?text=${encodeURIComponent(text)}`;
   return modal({ title, ok: '', cancel: 'إغلاق',
     body: h`<pre class="rcp" translate="no">${text}</pre>${field('جوال العميل (اختياري)', 'phone', { type: 'tel', attr: 'dir="ltr" inputmode="tel" autocomplete="off"', ph: '05xxxxxxxx' })}
@@ -26,14 +25,16 @@ function receipt(ctx, rows, items, title = 'سند بيع') {   // rows: عمل�
 }
 
 export async function pos(ctx, el) {
-  const { store, pid } = ctx, T = iso(), sees = ctx.can('income_all') || ctx.can('reports'), inc = ctx.can('income'), sells = ctx.can('goods'); leaveGoods();
+  const { store, pid } = ctx, T = shopDay(), sees = ctx.can('income_all') || ctx.can('reports'), inc = ctx.can('income'), sells = ctx.can('goods'); leaveGoods();
   if (st.pid !== pid) Object.assign(st, { pid, cart: [], other: [], method: '', disc: '', q: '', cat: '' });
-  const [rows, closes, all, rsv] = await Promise.all([store.list('income', { project: pid, from: T, to: T }), sees ? store.list('day_closes', { project: pid, from: addDays(T, -13), to: T }) : [],
-    sells ? store.list('products', { project: pid, eq: { active: true }, dateCol: 'created_at', order: 'code', asc: true }) : [], sells ? store.rpc('reserved_stock', { p_project: pid }) : []]);
+  const [rows, closes, all, rsv, opens] = await Promise.all([store.list('income', { project: pid, from: T, to: T }), sees ? store.list('day_closes', { project: pid, from: addDays(T, -13), to: T }).catch(() => []) : [],
+    sells ? store.list('products', { project: pid, eq: { active: true }, dateCol: 'created_at', order: 'code', asc: true }) : [], sells ? store.rpc('reserved_stock', { p_project: pid }) : [], inc ? store.list('day_opens', { project: pid, from: addDays(T, -1), to: T }).catch(() => null) : null]);
+  const opened = opens?.find((x) => x.date === T);
   const prods = [...all.filter((p) => p.track === false), ...all.filter((p) => p.track !== false)], find = (id) => prods.find((p) => p.id === id), res = Object.fromEntries(rsv.map((r) => [r.product_id, +r.qty]));
   st.cart = st.cart.filter((c) => find(c.id)); if (!inc) st.other = [];
   const cats = [...new Set(prods.map((p) => p.category))], recent = [...rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 8), by = (m) => sum(rows.filter((x) => x.method === m));
   el.innerHTML = h`<header class="ph"><h1>البيع</h1>${inc && h`<button class="btn line" data-do="close">${icon('count')} إقفال اليوم</button>`}</header>
+  ${opens && (opened ? h`<p class="dayo"><span>كاش بداية اليوم</span> <b>${money(opened.opening)}</b>${ctx.manager && h`<button type="button" class="lk" data-do="open">تعديل</button>`}</p>` : h`<section class="card beige dayo-new"><h2>بداية الدوام</h2><p>عدّ الكاش الموجود في الدرج الآن واكتبه. إذا الدرج فارغ اكتب صفر.</p><button type="button" class="btn line" data-do="open">اكتب كاش بداية اليوم</button></section>`)}
   <div class="pos"><section class="card pad">${sells && h`<form id="sf"><label class="big-in">${icon('scan')}<input id="code" autocomplete="off" enterkeyhint="search" placeholder="ابحث بالاسم أو امسح الكود" aria-label="ابحث بالاسم أو امسح الكود" value="${st.q}"></label><button class="btn line" type="button" data-do="cam">${icon('camera')} الكاميرا</button></form><div id="cam"></div>
     ${cats.length > 1 && h`<div class="chips"><button type="button" data-do="cat" data-v="" aria-pressed="${st.cat ? 'false' : 'true'}">الكل</button>${cats.map((c) => h`<button type="button" data-do="cat" data-v="${c}" aria-pressed="${st.cat === c ? 'true' : 'false'}">${c}</button>`)}</div>`}`}
     <div class="tiles" id="tiles"></div><button type="button" class="btn ink tocart" data-do="tocart" hidden></button></section>
@@ -87,7 +88,7 @@ export async function pos(ctx, el) {
       if (st.cart.some((c) => !(c.qty > 0))) { toast('أدخل كمية أكبر من صفر لكل منتج', 1); return; } for (const c of st.cart) if (!room(find(c.id), c.qty)) return;
       if (st.cart.length && !(goodsTotal() - (+st.disc || 0) > 0)) { toast('إجمالي البيع يجب أن يكون أكبر من صفر', 1); return; }
       if (!st.method) { toast('اختر طريقة الدفع', 1); return; }
-      b.disabled = true; b.classList.add('busy'); const date = iso(), method = st.method, done = st.done ||= { rows: [], items: [] }, now = new Date().toISOString();
+      b.disabled = true; b.classList.add('busy'); const date = shopDay(), method = st.method, done = st.done ||= { rows: [], items: [] }, now = new Date().toISOString();
       try {
         if (st.cart.length) {
           const amount = sum([goodsTotal(), -(+st.disc || 0)], (v) => v), items = st.cart.map((c) => `${num(c.qty)} × ${find(c.id).name}: ${num(c.qty * price(c))}`);
@@ -99,16 +100,18 @@ export async function pos(ctx, el) {
       } catch (e) { toast(errText(e), 1); draw(); }
     },
     rcp: (d) => { const x = rows.find((r) => r.id === d.id); receipt(ctx, [x], [x.description]); },
+    open: async () => { if (await modal({ title: 'كاش بداية اليوم', body: h`<p class="hint">${dLong(T)}. كم الكاش الموجود في الدرج قبل أول عميل؟</p>${field('الكاش في الدرج', 'v', { num: 1, req: 1, value: opened ? opened.opening : '' })}`, submit: async (v) => { await store.rpc('open_day', { p_project: pid, p_date: T, p_opening: +v.v }); return true; } })) { toast('تم الحفظ'); ctx.redraw(); } },
     close: async () => {
       if (store.pendingCount?.()) { toast('توجد عمليات لم تُرفع بعد. اتصل بالإنترنت وانتظر رفعها ثم أقفل اليوم', 1); return; }
       let out = ''; if (ctx.can('expenses_view') || ctx.can('expenses_edit')) out = sum((await store.list('expenses', { project: pid, from: T, to: T, eq: { status: 'approved' } }).catch(() => [])).filter((x) => x.method === 'cash')) || '';
-      let r = null; const Y = addDays(T, -1);
+      let r = null; const Y = addDays(T, -1), was = (d) => opens?.find((x) => x.date === d)?.opening;
       const n = { num: 1, req: 1 };
       const ok = await modal({ title: 'إقفال اليوم', ok: 'إقفال',
-        body: h`<p class="hint">عدّ الدرج بعد آخر بيعة، واكتب صفر إذا لا يوجد مبلغ.</p><div class="fg">${field('اليوم', 'p_date', { cls: 'full', options: { [T]: `اليوم، ${dLong(T)}`, [Y]: `أمس، ${dLong(Y)}` }, value: new Date().getHours() < 5 ? Y : T })}${field('فكة أول اليوم', 'p_opening', { ...n, value: floatMem.get(pid) })}${field('كاش أُخذ من الدرج', 'p_out', { ...n, value: out || 0 })}${field('الكاش الموجود الآن', 'p_counted', n)}${field('مجموع جهاز الشبكة', 'p_card', n)}${field('ملاحظة', 'p_note', { cls: 'full', attr: 'maxlength="300"', ph: 'مثال: 60 لشراء ورد' })}</div>`,
-        submit: async (v) => { r = await store.rpc('close_day', { p_project: pid, p_date: v.p_date, p_opening: +v.p_opening, p_out: +v.p_out, p_counted: +v.p_counted, p_card: +v.p_card, p_note: v.p_note.trim() }); floatMem.set(pid, v.p_opening); } });
+        body: h`<p class="hint">عدّ الدرج بعد آخر بيعة، واكتب صفر إذا لا يوجد مبلغ.</p><div class="fg">${field('اليوم', 'p_date', { cls: 'full', options: { [T]: `اليوم، ${dLong(T)}`, [Y]: `أمس، ${dLong(Y)}` }, value: T })}${field('كاش بداية اليوم', 'p_opening', { ...n, value: was(T) ?? '' })}${field('كاش أُخذ من الدرج', 'p_out', { ...n, value: out || 0 })}${field('الكاش الموجود الآن', 'p_counted', n)}${field('مجموع جهاز الشبكة', 'p_card', n)}${field('ملاحظة', 'p_note', { cls: 'full', attr: 'maxlength="300"', ph: 'مثال: 60 لشراء ورد' })}</div>`,
+        setup: (d) => { const o = $('[name=p_opening]', d), sel = $('[name=p_date]', d), lock = () => { const v = was(sel.value); o.readOnly = v != null; o.value = v ?? ''; }; sel.onchange = lock; lock(); },
+        submit: async (v) => { r = await store.rpc('close_day', { p_project: pid, p_date: v.p_date, p_opening: +v.p_opening, p_out: +v.p_out, p_counted: +v.p_counted, p_card: +v.p_card, p_note: v.p_note.trim() }); } });
       if (!ok) return;
-      if (r?.date) await modal({ title: 'نتيجة الإقفال', ok: '', cancel: 'تم', body: h`<ul class="rows"><li><span>المفروض في الدرج<small>فكة ${num(r.opening)} + كاش ${num(r.cash_sales)} − مأخوذ ${num(r.cash_out)}</small></span><b>${money(expected(r))}</b></li><li><span>الموجود</span><b>${money(r.counted)}</b></li><li><span>فرق الكاش</span>${diff(sum([r.counted, -expected(r)], (v) => v))}</li><li><span>الشبكة في الموقع</span><b>${money(r.card_sales)}</b></li><li><span>الشبكة في الجهاز</span><b>${money(r.card_total)}</b></li><li><span>فرق الشبكة</span>${diff(sum([r.card_total, -r.card_sales], (v) => v))}</li></ul>` });
+      if (r?.date) await modal({ title: 'نتيجة الإقفال', ok: '', cancel: 'تم', body: h`<ul class="rows"><li><span>المفروض في الدرج<small>بداية ${num(r.opening)} + كاش ${num(r.cash_sales)} − مأخوذ ${num(r.cash_out)}</small></span><b>${money(expected(r))}</b></li><li><span>الموجود</span><b>${money(r.counted)}</b></li><li><span>فرق الكاش</span>${diff(sum([r.counted, -expected(r)], (v) => v))}</li><li><span>الشبكة في الموقع</span><b>${money(r.card_sales)}</b></li><li><span>الشبكة في الجهاز</span><b>${money(r.card_total)}</b></li><li><span>فرق الشبكة</span>${diff(sum([r.card_total, -r.card_sales], (v) => v))}</li></ul>` });
       else toast('أُقفل اليوم، والنتيجة عند المدير');
       ctx.redraw();
     },

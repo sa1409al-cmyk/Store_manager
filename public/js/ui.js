@@ -57,6 +57,8 @@ export const METHODS = { cash: 'كاش', card: 'شبكة', transfer: 'تحويل
 // ---- تواريخ محلية ----
 export const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+// يوم المحل: ما يُباع بعد منتصف الليل وقبل 4 فجراً يُحسب على اليوم الذي قبله
+export const shopDay = () => iso(new Date(Date.now() - 4 * 36e5));
 export const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
 // المنسّق يُبنى حسب اللغة الحالية، ويُعاد بناؤه عند تغييرها
 const df = (o, hijri) => { let f, l; return (s) => { const want = hijri ? (getLang() === 'en' ? 'en-u-ca-islamic-umalqura-nu-latn' : 'ar-SA-u-ca-islamic-umalqura-nu-latn') : (getLang() === 'en' ? 'en-GB' : 'ar-u-ca-gregory-nu-latn'); if (l !== want) { l = want; f = new Intl.DateTimeFormat(l, o); } return f.format(typeof s === 'string' ? parse(s) : s); }; };
