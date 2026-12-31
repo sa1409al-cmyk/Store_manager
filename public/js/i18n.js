@@ -1,6 +1,9 @@
 // اللغة: العربية هي لغة الكود، والإنجليزية تُترجم من القاموس عند العرض
 // Language: the interface is written in Arabic; English is applied from this dictionary at render time.
 const EN = {
+  'حذف كاش بداية اليوم': 'Delete opening cash',
+  'المسجل بداية اليوم، ويُكتب من جديد. المبيعات لا تتغير': 'recorded as opening cash, to be entered again. Sales do not change',
+  'سيُحذف': 'This deletes',
   'تعديل الإقفال': 'Edit day close',
   'حذف الإقفال': 'Delete day close',
   'تُحسب مبيعات اليوم من جديد عند الحفظ': 'The day\'s sales are recalculated when you save',

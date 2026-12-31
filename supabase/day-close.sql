@@ -43,6 +43,10 @@ grant select on public.day_opens to authenticated;
 drop policy if exists day_opens_select on public.day_opens;
 create policy day_opens_select on public.day_opens for select to authenticated
   using (public.can(project_id, 'income') or public.can(project_id, 'reports'));
+-- الحذف للمدير فقط
+grant delete on public.day_opens to authenticated;
+drop policy if exists day_opens_delete on public.day_opens;
+create policy day_opens_delete on public.day_opens for delete to authenticated using (public.is_manager(project_id));
 
 create or replace function public.open_day(p_project uuid, p_date date, p_opening numeric)
 returns numeric language plpgsql security definer set search_path to '' as $$
