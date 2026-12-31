@@ -8,8 +8,9 @@ import { home, reports, settings, admin } from './views-main.js';
 import { income, expenses, reviewRead } from './views-money.js';
 import { goods, leaveGoods } from './views-goods.js';
 import { orders } from './views-orders.js';
+import { pos } from './views-pos.js';
 
-const V = { home: ['الرئيسية', home], income: ['الدخل', income], expenses: ['الصرف', expenses], goods: ['البضاعة', goods], orders: ['الطلبات', orders], reports: ['التقارير', reports], team: ['الموظفون', settings, 'settings'], approvals: ['اعتماد المشاريع', admin, 'admin'] };
+const V = { home: ['الرئيسية', home], pos: ['البيع', pos, 'tag'], income: ['الدخل', income], expenses: ['الصرف', expenses], goods: ['البضاعة', goods], orders: ['الطلبات', orders], reports: ['التقارير', reports], team: ['الموظفون', settings, 'settings'], approvals: ['اعتماد المشاريع', admin, 'admin'] };
 const app = $('#app');
 applyTheme(); applyLang();
 const prefs = () => h`<div class="prefs"><button type="button" data-pref="lang" translate="no" aria-label="${getLang() === 'en' ? 'تغيير اللغة إلى العربية' : 'Switch to English'}">${icon('globe')}<span>${getLang() === 'en' ? 'العربية' : 'English'}</span></button><button type="button" data-pref="theme" aria-label="${isDark() ? 'الوضع النهاري' : 'الوضع الليلي'}">${icon(isDark() ? 'sun' : 'moon')}<span>${isDark() ? 'نهاري' : 'ليلي'}</span></button></div>`;
@@ -23,7 +24,7 @@ let rerender = () => {};
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => rerender()); let store, me, project, user, limit = 60, seq = 0, acts = {};
 const mem = { get: () => { try { return localStorage.getItem('project'); } catch { return null; } }, set: (v) => { try { localStorage.setItem('project', v); } catch { /* غير متاح */ } } };
 const can = (p) => { const s = project?.perms || []; return project?.role === 'manager' || (project?.role === 'viewer' ? p === 'reports' : s.includes(p) || (p === 'income' && s.includes('income_edit')) || (p === 'goods' && s.includes('goods_manage'))); };
-const allowed = () => project?.role === 'viewer' ? ['home', 'reports'] : project ? [can('reports') && 'home', (can('income') || can('income_all')) && 'income', (can('expenses_view') || can('expenses_edit')) && 'expenses', can('goods') && 'goods', can('orders') && 'orders', can('reports') && 'reports', project.role === 'manager' && 'team'].filter(Boolean) : [];
+const allowed = () => project?.role === 'viewer' ? ['home', 'reports'] : project ? [can('reports') && 'home', (can('income') || can('goods')) && 'pos', (can('income') || can('income_all')) && 'income', (can('expenses_view') || can('expenses_edit')) && 'expenses', can('goods') && 'goods', can('orders') && 'orders', can('reports') && 'reports', project.role === 'manager' && 'team'].filter(Boolean) : [];
 
 async function boot() {
   app.innerHTML = '<p class="wait" role="status">جارٍ التحميل…</p>';
@@ -97,7 +98,7 @@ async function go(same) {
   const ctx = lastCtx = { store, project, pid: project?.id, manager: project?.role === 'manager', can, limit, redraw: () => go(true), reload: enter, more: (a) => a.length > limit && h`<button class="btn line sm" data-do="more">عرض المزيد (${a.length - limit})</button>` };
   let a = {}; try { a = await V[k][1](ctx, el); } catch (e) { console.error(e); el.innerHTML = h`<section class="card leaf"><h2>تعذر تحميل الصفحة</h2><p>${errText(e)}</p><button class="btn beige" data-do="retry">إعادة المحاولة</button></section>`.s; a = { retry: () => go() }; }
   if (my !== seq) return; acts = a; const y = scrollY; view.replaceChildren(el); view.classList.remove('loading'); scrollTo(0, same ? y : 0);
-  if (k === 'goods' && matchMedia('(pointer:fine)').matches) $('#code', el)?.focus({ preventScroll: true });
+  if ((k === 'goods' || k === 'pos') && matchMedia('(pointer:fine)').matches) $('#code', el)?.focus({ preventScroll: true });
 }
 addEventListener('hashchange', () => go());
 boot();

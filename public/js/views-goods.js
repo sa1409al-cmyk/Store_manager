@@ -1,13 +1,17 @@
-// البضاعة: البيع والاستلام بالمسح، المخزون، وسجل الحركة
-import { $, $$, h, raw, icon, shape, num, money, sum, METHODS, iso, range, dShort, dTime, modal, confirmBox, toast, errText, field, table, seg, digits, printHTML, searchBar, liveTable, CUR } from './ui.js';
+// البضاعة: الاستلام والتالف بالمسح، المخزون، وسجل الحركة. البيع في views-pos.js
+import { $, $$, h, raw, icon, shape, num, money, sum, iso, range, dShort, dTime, modal, confirmBox, toast, errText, field, table, seg, digits, printHTML, searchBar, liveTable, CUR } from './ui.js';
 import { barcodeSVG, normCode, beep, cameraScan } from './barcode.js';
 import { rangeBar, rangeActs } from './views-money.js';
 
 const CATS = ['ورد طبيعي', 'باقات', 'هدايا', 'مستلزمات', 'أخرى'], UNITS = ['حبة', 'باقة', 'قطعة', 'ربطة', 'رول', 'كرتون'];
 export const MOVES = { purchase: 'شراء', sale: 'بيع', waste: 'تالف', adjust: 'جرد', return: 'إرجاع' };
-const st = { tab: 'scan', mode: 'sale', cart: [], q: '', cat: '', low: false, pid: null, mv: { kind: 'week', off: 0 } };
+const st = { tab: 'scan', mode: 'purchase', cart: [], q: '', cat: '', low: false, pid: null, mv: { kind: 'week', off: 0 } };
 let stopCam = null;
 export const leaveGoods = () => { stopCam?.(); stopCam = null; };
+export async function camera(box, onCode) {   // زر الكاميرا: يفتحها أو يغلقها
+  if (stopCam) { leaveGoods(); box.innerHTML = ''; return; }
+  try { stopCam = await cameraScan(box, onCode); if (!box.isConnected) leaveGoods(); } catch (e) { box.innerHTML = ''; toast(errText(e), 1); }
+}
 
 const label = (p, cur) => h`<div class="lbl"><b>${p.name}</b>${raw(barcodeSVG(p.code))}<span dir="ltr">${p.code}</span><em>${num(p.price)} ${CUR[cur] || cur}</em></div>`;
 
@@ -17,7 +21,7 @@ export async function goods(ctx, el) {
   const [prods, rsv] = await Promise.all([store.list('products', { project: pid, eq: { active: true }, dateCol: 'created_at', order: 'code', asc: true }), store.rpc('reserved_stock', { p_project: pid })]);
   const res = Object.fromEntries(rsv.map((r) => [r.product_id, +r.qty])), by = (c) => prods.find((p) => p.code === c), find = (id) => prods.find((p) => p.id === id);
   st.cart = st.cart.filter((c) => find(c.id));
-  const head = h`<header class="ph"><h1>البضاعة</h1><button class="btn beige" data-do="new">${icon('plus')} منتج جديد</button></header>${seg('tab', { scan: 'المسح والبيع', stock: 'المخزون', moves: 'سجل الحركة' }, st.tab)}`;
+  const head = h`<header class="ph"><h1>البضاعة</h1><button class="btn beige" data-do="new">${icon('plus')} منتج جديد</button></header>${seg('tab', { scan: 'استلام وتالف', stock: 'المخزون', moves: 'سجل الحركة' }, st.tab)}`;
 
   async function edit(p, code) {
     const next = () => { const m = Math.max(1000, ...prods.map((x) => +(/^P(\d+)$/.exec(x.code)?.[1] || 0))); return `P${m + 1}`; };
@@ -40,19 +44,16 @@ export async function goods(ctx, el) {
   };
 
   if (st.tab === 'scan') {
-    const V = { sale: ['تأكيد البيع', 'امسح المنتج فينقص من المخزون ويُسجَّل دخله.'], purchase: ['إضافة للمخزون', 'امسح البضاعة المشتراة فتزيد كميتها.'], waste: ['خصم التالف', 'امسح ما ذبل أو تلف فينقص من المخزون بلا دخل.'] };
-    el.innerHTML = h`${head}<div class="scan"><section class="card purple">${shape('tulip')}${seg('mode', { sale: 'بيع', purchase: 'استلام شراء', waste: 'تالف' }, st.mode)}<p>${V[st.mode][1]}</p>
+    const V = { purchase: ['إضافة للمخزون', 'امسح البضاعة المشتراة فتزيد كميتها.'], waste: ['خصم التالف', 'امسح ما ذبل أو تلف فينقص من المخزون بلا دخل.'] };
+    el.innerHTML = h`${head}<div class="scan"><section class="card purple">${shape('tulip')}${seg('mode', { purchase: 'استلام شراء', waste: 'تالف' }, st.mode)}<p>${V[st.mode][1]}</p>
       <form id="sf"><label class="big-in">${icon('scan')}<input id="code" autocomplete="off" autocapitalize="characters" enterkeyhint="go" dir="ltr" placeholder="R1001" aria-label="كود المنتج"></label><button class="btn ink" type="submit">إضافة</button><button class="btn line" type="button" data-do="cam">${icon('camera')} الكاميرا</button></form><div id="cam"></div>
-      <div class="quick" aria-label="إضافة سريعة">${prods.slice(0, 12).map((p) => h`<button data-do="pick" data-id="${p.id}"><b>${p.name}</b><small><bdi dir="ltr">${p.code}</bdi></small></button>`)}</div></section>
+      <div class="quick" aria-label="إضافة سريعة">${prods.filter((p) => p.track !== false).slice(0, 12).map((p) => h`<button data-do="pick" data-id="${p.id}"><b>${p.name}</b><small><bdi dir="ltr">${p.code}</bdi></small></button>`)}</div></section>
       <section class="card lilac" id="cart"></section></div>`.s;
     const inp = $('#code', el), cartEl = $('#cart', el);
-    const price = (c) => c.price ?? +find(c.id).price;   // سعر الحبة: الأصلي أو المعدّل في السلة
     const draw = () => {
-      const tot = sum(st.cart, (c) => c.qty * price(c)), disc = Math.min(tot, +(cartEl.querySelector('#disc')?.value || 0)), m = cartEl.querySelector('#pm')?.value || 'cash', sale = st.mode === 'sale';
-      cartEl.innerHTML = h`<h2>${sale ? 'سلة البيع' : st.mode === 'purchase' ? 'بضاعة مستلمة' : 'تالف'}</h2>${st.cart.length ? h`<ul class="cart">${st.cart.map((c) => { const p = find(c.id); return h`<li><div><b>${p.name}</b><small>المتوفر ${num(p.qty)} ${p.unit}${res[p.id] > 0 && `، محجوز ${num(res[p.id])}`}</small></div>
-        <div class="step"><button data-do="dec" data-id="${p.id}" aria-label="إنقاص">${icon('minus')}</button><input inputmode="decimal" dir="ltr" data-q="${p.id}" value="${c.qty}" aria-label="كمية ${p.name}"><button data-do="inc" data-id="${p.id}" aria-label="زيادة">${icon('plus')}</button></div>${sale && h`<label class="pr${c.price != null && c.price !== +p.price ? ' chg' : ''}"><small>${c.price != null && c.price !== +p.price ? h`السعر <s>${num(p.price)}</s>` : 'سعر الحبة'}</small><input inputmode="decimal" dir="ltr" data-pr="${p.id}" value="${price(c)}" aria-label="سعر الحبة من ${p.name}"></label><span data-lt="${p.id}">${money(c.qty * price(c))}</span>`}<button class="ib" data-do="rm" data-id="${p.id}" aria-label="إزالة">${icon('x')}</button></li>`; })}</ul>
-        ${sale ? h`<div class="fg two"><label>طريقة الدفع<select id="pm">${Object.entries(METHODS).map(([k, t]) => h`<option value="${k}" ${raw(k === m ? 'selected' : '')}>${t}</option>`)}</select></label><label>خصم<input id="disc" inputmode="decimal" dir="ltr" value="${disc || ''}" placeholder="0"></label></div><p class="tot"><span>الإجمالي</span><b id="tot">${money(tot - disc)}</b></p>`
-          : h`<label>ملاحظة<input id="note" placeholder="${st.mode === 'purchase' ? 'اسم المورّد أو رقم الفاتورة' : 'سبب التلف'}"></label>`}
+      cartEl.innerHTML = h`<h2>${st.mode === 'purchase' ? 'بضاعة مستلمة' : 'تالف'}</h2>${st.cart.length ? h`<ul class="cart">${st.cart.map((c) => { const p = find(c.id); return h`<li><div><b>${p.name}</b><small>المتوفر ${num(p.qty)} ${p.unit}${res[p.id] > 0 && `، محجوز ${num(res[p.id])}`}</small></div>
+        <div class="step"><button data-do="dec" data-id="${p.id}" aria-label="إنقاص">${icon('minus')}</button><input inputmode="decimal" dir="ltr" data-q="${p.id}" value="${c.qty}" aria-label="كمية ${p.name}"><button data-do="inc" data-id="${p.id}" aria-label="زيادة">${icon('plus')}</button></div><button class="ib" data-do="rm" data-id="${p.id}" aria-label="إزالة">${icon('x')}</button></li>`; })}</ul>
+        <label>ملاحظة<input id="note" placeholder="${st.mode === 'purchase' ? 'اسم المورّد أو رقم الفاتورة' : 'سبب التلف'}"></label>
         <button class="btn ink wide" data-do="commit">${icon('check')} ${V[st.mode][0]}</button>` : h`<p class="empty">امسح كوداً أو اختر منتجاً ليظهر هنا.</p>${shape('sprig')}`}`.s;
     };
     const add = async (raw_) => {
@@ -60,28 +61,24 @@ export async function goods(ctx, el) {
       let p = by(code);
       if (!p) { beep(false); if (st.mode !== 'purchase') { toast(`الكود ${code} غير مسجل. أضفه من «منتج جديد»`, 1); return; } leaveGoods(); if (await edit(null, code)) { toast('أضيف المنتج'); ctx.redraw(); } return; }
       const c = st.cart.find((x) => x.id === p.id), q = (c?.qty || 0) + 1;
-      if (st.mode !== 'sale' && p.track === false) { beep(false); toast(`${p.name} بلا مخزون، يُباع مباشرة`, 1); return; }
+      if (p.track === false) { beep(false); toast(`${p.name} بلا مخزون، يُباع مباشرة`, 1); return; }
       if (st.mode !== 'purchase' && p.track !== false && q > +p.qty) { beep(false); toast(`المتوفر من ${p.name}: ${num(p.qty)} فقط`, 1); return; }
       if (c) c.qty = q; else st.cart.unshift({ id: p.id, qty: 1 }); beep(); draw();
     };
     $('#sf', el).onsubmit = (e) => { e.preventDefault(); add(inp.value); inp.value = ''; inp.focus(); };
     cartEl.oninput = (e) => {
       if (e.target.dataset.q) { st.cart.find((c) => c.id === e.target.dataset.q).qty = +digits(e.target.value) || 0; }
-      if (e.target.dataset.pr) { const c = st.cart.find((x) => x.id === e.target.dataset.pr), v = digits(e.target.value).trim(); c.price = v === '' ? undefined : Math.max(0, +v || 0); const l = e.target.closest('label'), ch = c.price != null && c.price !== +find(c.id).price; l.classList.toggle('chg', ch); l.querySelector('small').innerHTML = (ch ? h`السعر <s>${num(find(c.id).price)}</s>` : h`سعر الحبة`).s; }
-      if (e.target.dataset.q || e.target.dataset.pr) { const c = st.cart.find((x) => x.id === (e.target.dataset.q || e.target.dataset.pr)), o = cartEl.querySelector(`[data-lt="${c.id}"]`); if (o) o.innerHTML = money(c.qty * price(c)).s; }
-      if (e.target.dataset.q || e.target.dataset.pr || e.target.id === 'disc') { const t = sum(st.cart, (c) => c.qty * price(c)) - (+digits($('#disc', cartEl)?.value || 0) || 0), o = $('#tot', cartEl); if (o) o.innerHTML = money(Math.max(0, t)).s; }
     };
     draw(); if (matchMedia('(pointer:fine)').matches) inp.focus();
     const bump = (d, n) => { const c = st.cart.find((x) => x.id === d.id), p = find(d.id); if (n > 0 && st.mode !== 'purchase' && p.track !== false && c.qty + n > +p.qty) { toast(`المتوفر من ${p.name}: ${num(p.qty)} فقط`, 1); return; } c.qty = Math.max(0, c.qty + n); if (!c.qty) st.cart = st.cart.filter((x) => x !== c); draw(); };
     Object.assign(acts, {
       mode: (d) => { st.mode = d.v; ctx.redraw(); }, pick: (d) => add(find(d.id).code), inc: (d) => bump(d, 1), dec: (d) => bump(d, -1), rm: (d) => { st.cart = st.cart.filter((c) => c.id !== d.id); draw(); },
-      cam: async () => { const box = $('#cam', el); if (stopCam) { leaveGoods(); box.innerHTML = ''; return; } try { stopCam = await cameraScan(box, add); if (!box.isConnected) leaveGoods(); } catch (e) { box.innerHTML = ''; toast(errText(e), 1); } },
+      cam: () => camera($('#cam', el), add),
       commit: async (_, b) => {
         if (st.cart.some((c) => !(c.qty > 0))) { toast('أدخل كمية أكبر من صفر لكل منتج', 1); return; }
         b.disabled = true; b.classList.add('busy');
         try {
-          if (st.mode === 'sale') { await store.rpc('sell', { p_project: pid, p_items: st.cart.map((c) => (c.price != null && c.price !== +find(c.id).price ? { id: c.id, qty: c.qty, price: c.price } : { id: c.id, qty: c.qty })), p_method: $('#pm', el).value, p_discount: +digits($('#disc', el).value) || 0, p_date: iso() }); st.cart = []; toast('تم البيع وسُجّل الدخل'); }
-          else { const note = $('#note', el).value.trim(); while (st.cart.length) { const c = st.cart.at(-1); await store.rpc('add_move', { p_product: c.id, p_type: st.mode, p_qty: c.qty, p_note: note, p_date: iso() }); st.cart.pop(); } toast(st.mode === 'purchase' ? 'زادت كميات المخزون' : 'خُصم التالف من المخزون'); }
+          { const note = $('#note', el).value.trim(); while (st.cart.length) { const c = st.cart.at(-1); await store.rpc('add_move', { p_product: c.id, p_type: st.mode, p_qty: c.qty, p_note: note, p_date: iso() }); st.cart.pop(); } toast(st.mode === 'purchase' ? 'زادت كميات المخزون' : 'خُصم التالف من المخزون'); }
           ctx.redraw();
         } catch (e) { toast(errText(e), 1); b.disabled = false; b.classList.remove('busy'); }
       },

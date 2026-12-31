@@ -16,7 +16,7 @@ export function demoStore() {
       ['L1001', 'ليليوم', 'ورد طبيعي', 'حبة', 15, 8, 12, 25], ['B2001', 'باقة باتشولي', 'باقات', 'باقة', 220, 95, 14, 5], ['B2002', 'باقة العيد', 'باقات', 'باقة', 180, 80, 22, 10],
       ['G3001', 'صندوق هدايا مخمل', 'هدايا', 'قطعة', 85, 38, 31, 12], ['G3002', 'شمعة باتشولي', 'هدايا', 'قطعة', 65, 27, 4, 10], ['V4001', 'فازة زجاج', 'مستلزمات', 'قطعة', 45, 18, 19, 8], ['W4002', 'ورق تغليف كوري', 'مستلزمات', 'رول', 30, 12, 26, 10]]
       .map(([code, name, category, unit, price, cost, qty, min_qty]) => ({ id: id(), project_id: P, code, name, category, unit, price, cost, qty, min_qty, track: category !== 'باقات', active: true })),
-    income: [], expenses: [], stock_moves: [], orders: [],
+    income: [], expenses: [], stock_moves: [], orders: [], day_closes: [],
     requests: [{ id: 'r1', name: 'مشتل الندى', owner_name: 'صاحب الطلب', owner_email: 'nada@example.com', phone: '0500000001', status: 'pending', created_at: now(T), staff_count: 0 },
       { id: P, name: 'Patchuoli', owner_name: 'المدير', owner_email: 'manager@example.com', phone: '', status: 'approved', created_at: now(addDays(T, -120)), staff_count: 2 },
       { id: 'r3', name: 'ركن الهدايا', owner_name: 'صاحبة المتجر', owner_email: 'gifts@example.com', phone: '0500000002', status: 'approved', created_at: now(addDays(T, -40)), staff_count: 3 }],
@@ -63,6 +63,12 @@ export function demoStore() {
     add_move({ p_product, p_type, p_qty, p_note, p_date }) {
       const p = prod(p_product); if (p.track === false) throw new Error('هذا المنتج بلا مخزون، يُباع مباشرة'); let d = p_type === 'adjust' ? p_qty - p.qty : p_type === 'purchase' ? p_qty : -p_qty; if (p_type === 'adjust') need('goods_manage'); else if (!(p_qty > 0)) throw new Error('أدخل كمية أكبر من صفر');
       if (!d) return; if (d < 0) take(p, -d); p.qty += d; move(p, p_type, d, { note: p_note || '', date: p_date || T });
+    },
+    close_day({ p_date, p_opening, p_out, p_counted, p_card, p_note }) {
+      need('income'); const old = db.day_closes.find((x) => x.date === p_date); if (old && perms()) throw new Error('أُقفل هذا اليوم من قبل، والمدير فقط يعيد الإقفال');
+      const day = db.income.filter((x) => x.date === p_date), by = (m) => sum(day.filter((x) => x.method === m));
+      const r = { id: id(), project_id: P, date: p_date, opening: p_opening, cash_sales: by('cash'), card_sales: by('card'), cash_out: p_out, counted: p_counted, card_total: p_card, note: p_note, created_by: who[role], created_at: new Date().toISOString() };
+      db.day_closes = [...db.day_closes.filter((x) => x !== old), r]; return can('income_all') || can('reports') ? structuredClone(r) : { ok: true };
     },
     reserved_stock() { const m = {}; db.orders.filter((o) => ['new', 'preparing', 'ready'].includes(o.status)).forEach((o) => o.items.forEach((i) => { if (i.product_id) m[i.product_id] = (m[i.product_id] || 0) + +i.qty; })); return Object.entries(m).map(([product_id, qty]) => ({ product_id, qty })); },
     save_order({ p_order, p_items }) {
