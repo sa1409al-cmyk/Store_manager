@@ -2,6 +2,8 @@
 // ويرفعه بالترتيب عند عودة الاتصال. كل عملية تحمل معرّفاً من الجهاز فلا تتكرر إذا أُرسلت مرتين.
 import { h, icon, modal, toast, money, num, iso } from './ui.js';
 
+// بديل لـ randomUUID في المتصفحات القديمة
+if (window.crypto && !crypto.randomUUID) crypto.randomUUID = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 const NEED_NET = 'هذه العملية تحتاج اتصالاً بالإنترنت';
 const isNet = (e) => !navigator.onLine || /fetch|network|load failed|timed? ?out|ERR_INTERNET|AuthRetryable/i.test(`${e?.name} ${e?.message} ${e}`);
 const dup = (e) => e?.code === '23505' || /duplicate key/i.test(e?.message || '');
