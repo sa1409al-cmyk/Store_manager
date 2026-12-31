@@ -1,6 +1,12 @@
 // اللغة: العربية هي لغة الكود، والإنجليزية تُترجم من القاموس عند العرض
 // Language: the interface is written in Arabic; English is applied from this dictionary at render time.
 const EN = {
+  'تعديل الإقفال': 'Edit day close',
+  'حذف الإقفال': 'Delete day close',
+  'تُحسب مبيعات اليوم من جديد عند الحفظ': 'The day\'s sales are recalculated when you save',
+  'الكاش الموجود': 'Cash counted',
+  'سيُحذف إقفال': 'This deletes the close for',
+  'المبيعات وكاش بداية اليوم لا تتغير': 'Sales and opening cash do not change',
   'كاش بداية اليوم': 'Opening cash',
   'بداية الدوام': 'Start of shift',
   'عدّ الكاش الموجود في الدرج الآن واكتبه. إذا الدرج فارغ اكتب صفر': 'Count the cash in the drawer now and enter it. If it is empty, enter zero',

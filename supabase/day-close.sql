@@ -22,6 +22,11 @@ drop policy if exists day_closes_select on public.day_closes;
 create policy day_closes_select on public.day_closes for select to authenticated
   using (public.can(project_id, 'income_all') or public.can(project_id, 'reports'));
 
+-- حذف الإقفال للمدير فقط. التعديل يمر من close_day
+grant delete on public.day_closes to authenticated;
+drop policy if exists day_closes_delete on public.day_closes;
+create policy day_closes_delete on public.day_closes for delete to authenticated using (public.is_manager(project_id));
+
 -- كاش بداية اليوم: يُكتب أول الدوام ويبقى محفوظاً حتى الإقفال. لا يغيّره بعد الحفظ إلا المدير
 create table if not exists public.day_opens (
   project_id uuid not null references public.projects(id) on delete cascade,
