@@ -436,7 +436,7 @@ const EN = {
   'إضافة صرف': 'Add expense',
   'اكتب اسمك': 'Enter your name',
   'الصلاحيات': 'Permissions',
-  'بيع مباشر': 'Direct sale',
+  'مبيعات المحل': 'Shop sales',
   'تعديل طلب': 'Edit order',
   'حذف الصرف': 'Delete expense',
   'رفض الطلب': 'Reject request',
