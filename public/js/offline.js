@@ -43,7 +43,7 @@ export function withOffline(store) {
     const q = queue().filter((x) => !x.err || true), rows = [];
     for (const x of q) {
       if (x.kind === 'insert' && x.t === t) rows.push(...x.rows.map((r) => ({ ...r, created_by: uid, created_at: x.at, pending: 1 })));
-      if (x.kind === 'sell' && t === 'income') rows.push({ id: x.args.p_id, project_id: x.args.p_project, date: x.args.p_date, amount: x.total, method: x.args.p_method, category: 'بيع مباشر', description: x.desc, source: 'sale', created_by: uid, created_at: x.at, pending: 1 });
+      if (x.kind === 'sell' && t === 'income') rows.push({ id: x.args.p_id, project_id: x.args.p_project, date: x.args.p_date, amount: x.total, method: x.args.p_method, category: 'مبيعات المحل', description: x.desc, source: 'sale', created_by: uid, created_at: x.at, pending: 1 });
       if (t === 'stock_moves' && x.kind === 'sell') rows.push(...x.args.p_items.map((i) => ({ id: `${x.qid}${i.id}`, project_id: x.args.p_project, product_id: i.id, type: 'sale', delta: -i.qty, date: x.args.p_date, created_at: x.at, pending: 1 })));
       if (t === 'stock_moves' && x.kind === 'move') rows.push({ id: x.args.p_id, project_id: x.project, product_id: x.args.p_product, type: x.args.p_type, delta: x.args.p_type === 'waste' ? -x.args.p_qty : x.args.p_qty, note: x.args.p_note, date: x.args.p_date, created_at: x.at, pending: 1 });
     }
