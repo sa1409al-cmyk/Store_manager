@@ -99,7 +99,7 @@ export async function pos(ctx, el) {
           const id = await store.rpc('sell', { p_project: pid, p_items: st.cart.map((c) => (price(c) !== +find(c.id).price ? { id: c.id, qty: c.qty, price: c.price } : { id: c.id, qty: c.qty })), p_method: method, p_discount: +st.disc || 0, p_date: date });
           done.rows.push({ id, date, amount, method, created_at: now }); done.items.push(...items, +st.disc > 0 && `${tr('خصم')}: ${num(st.disc)}`); st.cart = []; st.disc = '';   // حُفظت: لا تتكرر إذا تعثر ما بعدها
         }
-        while (st.other.length) { const o = st.other[0], [r] = await store.insert('income', [{ project_id: pid, amount: o.amount, method, date, category: 'بيع مباشر', description: o.description, source: 'manual' }]); done.rows.push({ created_at: now, ...r }); done.items.push(`${o.description}: ${num(o.amount)}`); st.other.shift(); }
+        while (st.other.length) { const o = st.other[0], [r] = await store.insert('income', [{ project_id: pid, amount: o.amount, method, date, category: 'مبيعات المحل', description: o.description, source: 'manual' }]); done.rows.push({ created_at: now, ...r }); done.items.push(`${o.description}: ${num(o.amount)}`); st.other.shift(); }
         st.method = ''; st.done = null; ctx.redraw(); await receipt(ctx, done.rows, done.items, 'حُفظت البيعة');
       } catch (e) { toast(errText(e), 1); draw(); }
     },
