@@ -3,7 +3,7 @@ import { $, $$, h, raw, icon, shape, num, money, sum, iso, range, dShort, dTime,
 import { barcodeSVG, normCode, beep, cameraScan } from './barcode.js';
 import { rangeBar, rangeActs } from './views-money.js';
 
-const CATS = ['ورد طبيعي', 'باقات', 'هدايا', 'مستلزمات', 'أخرى'], UNITS = ['حبة', 'باقة', 'قطعة', 'ربطة', 'رول', 'كرتون'];
+const CATS = ['ورد طبيعي', 'باقات', 'فازة ورد طبيعي', 'فازة ورد صناعي', 'نبات', 'هدايا', 'مستلزمات', 'أخرى'], UNITS = ['حبة', 'باقة', 'قطعة', 'ربطة', 'رول', 'كرتون'];
 export const MOVES = { purchase: 'شراء', sale: 'بيع', waste: 'تالف', adjust: 'جرد', return: 'إرجاع' };
 const st = { tab: 'scan', mode: 'purchase', cart: [], q: '', cat: '', low: false, pid: null, mv: { kind: 'week', off: 0 } };
 let stopCam = null;
