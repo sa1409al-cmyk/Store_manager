@@ -26,7 +26,7 @@ export function demoStore() {
     const d = addDays(T, -i), wk = [4, 5].includes(new Date(`${d}T12:00`).getDay()), k = 1 + Math.floor(rnd() * (wk ? 4 : 2.4));
     for (let j = 0; j < k; j++) {
       const p = pick(db.products), q = p.price > 100 ? 1 + Math.floor(rnd() * 3) : 3 + Math.floor(rnd() * 12), iid = id(), o = { created_by: pick(['u1', 'u2']), created_at: now(d, 10 + j * 2) };
-      db.income.push({ id: iid, project_id: P, date: d, amount: p.price * q, method: pick(['cash', 'card', 'card', 'transfer']), category: p.category === 'باقات' ? 'باقات' : p.category === 'هدايا' ? 'هدايا' : 'مبيعات المحل', description: `${q} × ${p.name}`, source: 'sale', ...o });
+      db.income.push({ id: iid, project_id: P, date: d, amount: p.price * q, method: pick(['cash', 'card', 'card', 'transfer']), category: p.category || 'أخرى', description: `${q} × ${p.name}`, source: 'sale', ...o });
       if (i < 120) move(p, 'sale', -q, { date: d, income_id: iid, ...o });
     }
     if (i % 5 === 2) { db.expenses.push({ id: id(), project_id: P, date: d, amount: 250 + Math.round(rnd() * 420), vat: 0, vendor: pick(['مزرعة الورد', 'مورد الزهور']), invoice_no: String(2000 + i), category: 'ورد وبضاعة', method: 'transfer', description: 'ورد وتوريد أسبوعي', status: 'approved', source: pick(['ai', 'manual']), created_at: now(d, 9) }); if (i < 120) move(pick(db.products.slice(0, 4)), 'purchase', 50, { date: d, created_at: now(d, 9) }); }
@@ -57,7 +57,7 @@ export function demoStore() {
     sell({ p_items, p_method, p_discount, p_date }) {
       const c = p_items.map((x) => ({ p: prod(x.id), q: +x.qty, pr: x.price != null ? +x.price : null })); c.forEach(({ p, q }) => take(p, q));
       const total = sum(c, (x) => x.q * (x.pr ?? x.p.price)) - (p_discount || 0); if (total <= 0) throw new Error('إجمالي البيع يجب أن يكون أكبر من صفر');
-      const iid = id(); db.income.push({ id: iid, project_id: P, date: p_date, amount: total, method: p_method, category: 'مبيعات المحل', description: c.map((x) => `${x.q} × ${x.p.name}${x.pr != null && x.pr !== +x.p.price ? ` (بسعر ${x.pr} بدل ${x.p.price})` : ''}`).join('، ') + (p_discount ? ` (خصم ${p_discount})` : ''), source: 'sale', created_by: who[role], created_at: new Date().toISOString() });
+      const iid = id(); db.income.push({ id: iid, project_id: P, date: p_date, amount: total, method: p_method, category: Object.entries(c.reduce((a, x) => { const k = x.p.category || 'أخرى'; a[k] = (a[k] || 0) + x.q * (x.pr ?? x.p.price); return a; }, {})).sort((a, b) => b[1] - a[1])[0]?.[0] || 'أخرى', description: c.map((x) => `${x.q} × ${x.p.name}${x.pr != null && x.pr !== +x.p.price ? ` (بسعر ${x.pr} بدل ${x.p.price})` : ''}`).join('، ') + (p_discount ? ` (خصم ${p_discount})` : ''), source: 'sale', created_by: who[role], created_at: new Date().toISOString() });
       c.forEach(({ p, q }) => { if (p.track !== false) p.qty -= q; move(p, 'sale', -q, { income_id: iid, date: p_date }); }); return iid;
     },
     add_move({ p_product, p_type, p_qty, p_note, p_date }) {
